@@ -19,6 +19,7 @@
 | Claude is talked into sending a player to made-up coordinates | A move only goes to a place in the config or to a death spot that the game reported to the gateway |
 | A player talks Claude into harmful effects, endless night or a storm of sounds | Effects, sounds and particles come only from your lists, with your time limits. Time and weather are off unless you turn them on, and limited per hour. All of it counts against the overall limit |
 | One player is moved to another to be trapped or hurt | Moves are limited per player per hour and the moved player gets 30 seconds of protection. Who asked is a judgement the model makes, so it can be wrong |
+| A player has the character set reminders without end, to keep it busy | At most ten wait at once, each from 10 seconds to an hour, and each counts against the limit on events when it fires. A reminder is the model's own cleaned text, and it widens nothing |
 | Claude is talked into scaling an event beyond what you meant | Numbers are whole, inside the range in the config, and an event may run at most 300 commands |
 | Claude reaches your files, shell or other tools | `examples/play.sh` starts a session that has none, and that does not load your personal instruction files or saved notes |
 | The RCON password leaks to the model | Only the gateway reads it, from a file |

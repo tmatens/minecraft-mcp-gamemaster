@@ -12,6 +12,7 @@ import { DeathLog } from "../src/deaths.ts";
 import { cleanText, EventBus, followFile, parseLine } from "../src/events.ts";
 import { EventGate } from "../src/gate.ts";
 import { MAX_NOTES, NotesStore } from "../src/notes.ts";
+import { MAX_REMINDERS, Reminders } from "../src/reminders.ts";
 import { readableLine } from "../src/readable.ts";
 import { Rcon } from "../src/rcon.ts";
 import { createGateway, type AuditEntry } from "../src/server.ts";
@@ -432,6 +433,25 @@ test("log lines become events only for known players", () => {
   });
   assert.equal(parseLine(main("Alex_Test lost connection: Disconnected"), players), undefined);
   assert.equal(parseLine("nonsense", players), undefined);
+});
+
+test("the character can ask to be woken later, a bounded number of times", async () => {
+  const fired: string[] = [];
+  const reminders = new Reminders((text) => fired.push(text));
+  const actions = createActions(parseConfig(example), new FakeGame(), { reminders });
+  assert.ok(!("set_reminder" in setup().actions));
+  const set = (seconds: unknown, note = "check the race") => actions["set_reminder"]!.run({ seconds, note });
+  for (const seconds of [9, 3601, 1.5, "60"]) await assert.rejects(set(seconds), ActionError);
+  assert.equal(await set(10, "tell <b>Alex</b> time is up"), "will remind you in 10 seconds");
+  for (let i = 1; i < MAX_REMINDERS; i++) await set(3600);
+  await assert.rejects(set(60), refused(/too many reminders/));
+  reminders.close();
+  const quick = new Reminders((text) => fired.push(text));
+  quick.add(5, "soon");
+  await sleep(40);
+  assert.deepEqual(fired, ["soon"]);
+  assert.ok(quick.add(5, "again"));
+  quick.close();
 });
 
 test("a flood of chat or of strangers is dropped before it reaches the session", () => {

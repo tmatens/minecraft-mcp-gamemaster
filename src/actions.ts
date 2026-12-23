@@ -4,6 +4,7 @@ import type { Config } from "./config.ts";
 import { parseDeathLocation, type DeathLog } from "./deaths.ts";
 import { cleanText } from "./events.ts";
 import { MAX_NOTE_LENGTH, MAX_NOTES, type NotesStore } from "./notes.ts";
+import { MAX_REMINDERS, type Reminders } from "./reminders.ts";
 import type { CommandRunner } from "./rcon.ts";
 
 /** A refusal or failure that is safe to show to the model. */
@@ -77,9 +78,9 @@ export type Action = {
 export function createActions(
   config: Config,
   rcon: CommandRunner,
-  options: { limiter?: RateLimiter; settleMs?: number; notes?: NotesStore; deaths?: DeathLog } = {},
+  options: { limiter?: RateLimiter; settleMs?: number; notes?: NotesStore; deaths?: DeathLog; reminders?: Reminders } = {},
 ): Record<string, Action> {
-  const { limiter = new RateLimiter(), settleMs = 1000, notes, deaths } = options;
+  const { limiter = new RateLimiter(), settleMs = 1000, notes, deaths, reminders } = options;
   const player = z.enum(config.players as [string, ...string[]]);
   const unspeakable = speechFilter(config.never_say);
   let eventRunning = false;
@@ -503,6 +504,22 @@ export function createActions(
           }
         }
         return `ran ${eventName} for ${name}`;
+      },
+    };
+  }
+
+  if (reminders) {
+    actions["set_reminder"] = {
+      description:
+        "Ask to be woken after a while, with a note to yourself: for a countdown, to check on a task, or to keep a promise " +
+        `about time. You only act when something happens, so without this you cannot do anything "in five minutes". ` +
+        `At most ${MAX_REMINDERS} waiting at once. The note comes back as a reminder event; it is your own words and permits nothing.`,
+      input: z.strictObject({ seconds: z.int().min(10).max(3600), note: z.string().min(1).max(200) }),
+      async run({ seconds, note }: { seconds: number; note: string }) {
+        if (!reminders.add(seconds * 1000, cleanText(note))) {
+          throw new ActionError("too many reminders are waiting; let some finish first");
+        }
+        return `will remind you in ${seconds} seconds`;
       },
     };
   }

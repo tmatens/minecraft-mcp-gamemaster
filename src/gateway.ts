@@ -4,10 +4,11 @@ import { createActions } from "./actions.ts";
 import { join } from "node:path";
 import { loadConfig, readSecret, requireEnv } from "./config.ts";
 import { DeathLog, parseDeathLocation } from "./deaths.ts";
-import { EventBus, followFile, parseLine } from "./events.ts";
+import { EventBus, followFile, parseLine, type ParsedEvent } from "./events.ts";
 import { EventGate } from "./gate.ts";
 import { NotesStore } from "./notes.ts";
 import { Rcon } from "./rcon.ts";
+import { Reminders } from "./reminders.ts";
 import { createGateway, type AuditEntry, type HeardEntry } from "./server.ts";
 
 const config = loadConfig(requireEnv("GAMEMASTER_CONFIG"));
@@ -30,6 +31,15 @@ const record = (entry: AuditEntry | HeardEntry) => {
 };
 const gate = new EventGate(config.limits);
 
+/** Everything that reaches the session goes through here: logged, and limited. */
+const pass = (event: ParsedEvent) => {
+  const heard = { time: new Date().toISOString(), heard: event.type, player: event.player, text: event.text };
+  if (!gate.allows(event)) return record({ ...heard, dropped: true });
+  record(heard);
+  bus.publish(event);
+};
+const reminders = new Reminders((text) => pass({ type: "reminder", player: "", text }));
+
 const stopFollowing = followFile(
   requireEnv("MINECRAFT_LOG"),
   (line) => {
@@ -45,10 +55,7 @@ const stopFollowing = followFile(
         })
         .catch((error: Error) => console.error("cannot record a death:", error.message));
     }
-    const heard = { time: new Date().toISOString(), heard: event.type, player: event.player, text: event.text };
-    if (!gate.allows(event)) return record({ ...heard, dropped: true });
-    record(heard);
-    bus.publish(event);
+    pass(event);
   },
   500,
   (error) => console.error("cannot read the game log:", error.message),
@@ -56,7 +63,7 @@ const stopFollowing = followFile(
 
 const server = createGateway({
   token: readSecret(requireEnv("GAMEMASTER_TOKEN_FILE"), 32),
-  actions: createActions(config, rcon, { notes, deaths }),
+  actions: createActions(config, rcon, { notes, deaths, reminders }),
   bus,
   audit: record,
 });
@@ -68,6 +75,7 @@ server.listen(port, host, () => console.error(`gateway listening on ${host}:${po
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => {
     stopFollowing();
+    reminders.close();
     rcon.close();
     server.close();
     server.closeAllConnections();

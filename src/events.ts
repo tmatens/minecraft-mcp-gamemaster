@@ -3,7 +3,7 @@ import { open, stat } from "node:fs/promises";
 export type GameEvent = {
   id: number;
   time: string;
-  type: "chat" | "join" | "leave" | "death" | "advancement" | "stranger";
+  type: "chat" | "join" | "leave" | "death" | "advancement" | "stranger" | "reminder";
   player: string;
   text: string;
 };

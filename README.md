@@ -16,7 +16,7 @@ Players talk to the character in normal chat. Claude hears it within about a sec
 | Move | to a named place, to another player, or back to where the player died |
 | Reward | give an approved item, give experience levels, run an event you scripted |
 | World | change the time of day or the weather |
-| Remember | keep short notes, so promises and tasks last from one session to the next |
+| Remember | keep short notes, so promises and tasks last from one session to the next; set a reminder, so it can count down or come back to something later |
 
 Sounds, particles, effects, items, places and events come from lists in your config. An action with an empty list, or one you left switched off, does not exist for the character.
 
@@ -33,7 +33,7 @@ Minecraft server <-- RCON --- gateway <-- HTTP + token --- channel <-- stdio ---
 - The **channel** is an MCP server that Claude Code starts. It pushes chat, joins, leaves and deaths into the session, and passes tool calls to the gateway.
 - **`examples/play.sh`** starts Claude Code with only these tools: no shell, no files, no web and no other MCP servers. It also leaves out your personal instruction files and saved notes.
 
-No plugin is needed on the game server. It reads the normal log of a vanilla-style or Paper server.
+No plugin is needed on the game server. It reads the normal log of a vanilla-style, Paper or Purpur server.
 
 ## Why it is split this way
 
@@ -106,7 +106,7 @@ The gateway is configured with environment variables:
 
 ## What the character hears
 
-Chat, joins, leaves, deaths and advancements of the players in the config. When somebody else joins or leaves, the session is told that an unlisted player did, without the name, and nothing they type is passed on.
+Public chat, joins, leaves, deaths and advancements of the players in the config. It does not hear commands, private messages, `/me`, or chat that a plugin keeps to a group. When somebody else joins or leaves, the session is told that an unlisted player did, without the name, and nothing they type is passed on.
 
 ## Reading what happened
 
