@@ -24,6 +24,16 @@ const event = z
      */
     numbers: z.record(id, z.strictObject({ min: z.int().min(0).max(1000), max: z.int().min(0).max(1000) })).default({}),
     /**
+     * Things the character may pick from a list, used as {name}: option -> the text that goes into the
+     * command. The character sees the option names only. An option may be a whole command.
+     */
+    choices: z.record(id, z.record(id, command).refine((options) => Object.keys(options).length > 0, "needs an option")).default({}),
+    /**
+     * Words the character makes up, such as a name for a boss: letters, digits, spaces, - and ' only,
+     * so they cannot end a string or start a command. The words in never_say are refused here too.
+     */
+    texts: z.record(id, z.strictObject({ max_length: z.int().min(1).max(40) })).default({}),
+    /**
      * Commands may use {player}, which is always one configured player name, and the numbers above.
      * "times" repeats a command: a fixed count, or the name of a number.
      *
@@ -55,9 +65,13 @@ const event = z
   })
   .superRefine((value, context) => {
     if (Object.keys(value.numbers).length > 4) context.addIssue({ code: "custom", message: "at most 4 numbers" });
+    if (Object.keys(value.choices).length > 10) context.addIssue({ code: "custom", message: "at most 10 choices" });
+    if (Object.keys(value.texts).length > 3) context.addIssue({ code: "custom", message: "at most 3 texts" });
+    const names = [value.numbers, value.choices, value.texts].flatMap((group) => Object.keys(group));
+    if (names.includes("player")) context.addIssue({ code: "custom", message: '"player" is taken' });
+    if (new Set(names).size < names.length) context.addIssue({ code: "custom", message: "numbers, choices and texts need different names" });
     let commands = 0;
     for (const [name, range] of Object.entries(value.numbers)) {
-      if (name === "player") context.addIssue({ code: "custom", message: '"player" is taken' });
       if (range.min > range.max) context.addIssue({ code: "custom", message: `${name}: min is above max` });
     }
     for (const step of value.steps) {
