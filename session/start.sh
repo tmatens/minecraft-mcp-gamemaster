@@ -15,15 +15,17 @@ elif [ ! -s "$CLAUDE_CONFIG_DIR/.credentials.json" ]; then
   echo "no Claude login yet: run  docker compose ... exec -it session claude /login"
 fi
 
-# Answers the first-start questions (colours, and trust in the empty folder the session runs in).
+# Answers the first-start questions (colours, and trust in the two folders used here:
+# the empty one the session runs in, and /app, where "claude /login" starts).
 node -e '
-  const fs = require("fs"), file = process.argv[1] + "/.claude.json", folder = process.argv[2];
+  const fs = require("fs"), file = process.argv[1] + "/.claude.json";
   let state = {};
   try { state = JSON.parse(fs.readFileSync(file, "utf8")); } catch {}
   state.hasCompletedOnboarding = true;
-  state.projects = { ...state.projects, [folder]: { ...state.projects?.[folder], hasTrustDialogAccepted: true } };
+  state.projects ??= {};
+  for (const folder of process.argv.slice(2)) state.projects[folder] = { ...state.projects[folder], hasTrustDialogAccepted: true };
   fs.writeFileSync(file, JSON.stringify(state), { mode: 0o600 });
-' "$CLAUDE_CONFIG_DIR" "$HOME/.local/state/gamemaster"
+' "$CLAUDE_CONFIG_DIR" "$HOME/.local/state/gamemaster" /app
 
 tmux new-session -d -s character -x 160 -y 50 \
   "while true; do /app/examples/play.sh '$persona'; echo; echo 'The session ended. It starts again in 30 seconds.'; sleep 30; done"
