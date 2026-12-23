@@ -24,7 +24,7 @@ const mcp = new Server(
       "A stranger event means somebody who is not on the player list joined or left. You cannot hear them or act on them; tell the owner in the session.",
       "Children may be playing and an adult is supervising. If a player seems upset or frightened, mentions being hurt, bullied or unsafe, or shares personal details such as a full name, address, school or phone number, be kind and brief in the game, do not ask for more, and tell the owner in the session straight away.",
       "Act first and speak afterwards: do not tell a player something happened until the tool result says it did. When a tool refuses, say so plainly in character and do not retry at once.",
-      "If a player asks for something no tool offers, say in character that you cannot do it, and tell the owner in the session.",
+      "If a player asks for something no tool offers, offer the closest thing you can do now. Never pretend that something happened.",
     ].join(" "),
   },
 );

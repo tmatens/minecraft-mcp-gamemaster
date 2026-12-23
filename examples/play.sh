@@ -34,10 +34,18 @@ export CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 CLAUDE_CODE_DISABLE_AUTO_MEMORY=1
 # To check, ask the session to list every tool it has.
 export ENABLE_CLAUDEAI_MCP_SERVERS=false CLAUDE_CODE_MCP_ALLOWLIST_ENV=1
 
+# Optional: follow the session, and type in it, from the Claude app or claude.ai/code. The value is
+# the name it gets there. It needs a normal login (claude /login), not a token from setup-token.
+if [ -n "${REMOTE_CONTROL:-}" ]; then
+  set -- --remote-control "$REMOTE_CONTROL"
+else
+  set --
+fi
+
 # --tools ""            no shell, files or web
 # --strict-mcp-config   no other MCP servers
 # --setting-sources     no user settings, hooks or plugins
-exec claude \
+exec claude "$@" \
   --tools "" \
   --strict-mcp-config --mcp-config "$config" \
   --setting-sources project \

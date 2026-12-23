@@ -4,7 +4,7 @@
 
 | Key | Meaning |
 |---|---|
-| `character` | Name and chat colour, and optionally `away_message`: said once in game chat when nobody has been playing the character for two minutes |
+| `character` | Name and chat colour, and optionally `away_message`: said once in game chat when nobody has been playing the character for two minutes. `problem_messages` replaces the texts for a session that cannot reach Claude; see [below](#hearing-about-it-when-the-character-goes-quiet) |
 | `players` | The only players who are heard or acted on |
 | `places` | Named landing spots. A move is refused if the spot is blocked or has no floor |
 | `items` | Approved items, and the most per gift |
@@ -87,6 +87,16 @@ The gateway is configured with environment variables:
 ## Hearing about it when the character goes quiet
 
 If a player is online and no session is connected for two minutes, or a player calls the character by name and nothing comes back for two minutes, the gateway writes `CHARACTER_ABSENT sev=warn reason=disconnected` (or `reason=silent`) to its log, and `CHARACTER_BACK sev=info` when it is over. Point your log alerts at that line to hear about it before the children do.
+
+A session in the [container](session-container.md) also reports why it cannot play. The gateway then says so in Minecraft chat, with what the owner should do, and says it again (at most every five minutes) when a player calls the character:
+
+| Reason in the log | What happened | Default message |
+|---|---|---|
+| `login_missing` | Nobody has signed in to Claude yet | I am not signed in to Claude yet. Server owner: run "claude /login" where my session runs. |
+| `login_expired` | The Claude login has expired or was refused | My Claude login has expired. Server owner: run "claude /login" where my session runs. |
+| `usage_limit` | The Claude plan has no usage left for now | My owner's Claude usage limit is reached. I will be back when it resets. |
+
+Change a text with `character.problem_messages`, for example `{ "login_expired": "I need a nap. Ask a grown-up to sign me in." }`. Every player can read these, so leave out addresses and passwords. The session can only send the reason, never words of its own.
 
 ## What the character hears
 

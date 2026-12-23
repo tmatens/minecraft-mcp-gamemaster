@@ -786,6 +786,54 @@ test("nobody playing the character is noticed, once, and only when a player is t
   assert.equal(seen.at(-1), "disconnected");
 });
 
+test("the session container recognises a bad login and an empty usage limit, but not a player quoting one", async () => {
+  const { loginState, screenState } = (await import(new URL("../session/status.mjs", import.meta.url).href)) as {
+    loginState: (credentials: unknown, now?: number) => { state: string; hoursLeft?: number };
+    screenState: (screen: string) => string;
+  };
+  assert.equal(screenState("❯ hello\n  ⎿  Not logged in · Please run /login\n───\n❯ "), "login_expired");
+  assert.equal(screenState("∷ Please run /login · API Error: 401 OAuth access token is invalid."), "login_expired");
+  assert.equal(screenState("⎿ You've hit your session limit · resets 3pm"), "usage_limit");
+  assert.equal(screenState("← gamemaster: Please run /login\n❯ Not logged in"), "ok");
+  assert.equal(screenState("● Alex says: Please run /login"), "ok");
+  assert.equal(screenState("⎿  Not logged in · Please run /login\n● Ready, nobody is online."), "ok");
+  assert.equal(loginState(undefined).state, "login_missing");
+  const login = (ends: number) => ({ claudeAiOauth: { refreshToken: "x", expiresAt: 1, refreshTokenExpiresAt: ends } });
+  assert.equal(loginState(login(1000), 2000).state, "login_expired");
+  assert.deepEqual(loginState(login(7_200_000), 0), { state: "ok", hoursLeft: 2 });
+});
+
+test("a session can report why it cannot play, from a fixed list, and nothing else", async (t) => {
+  const seen: (string | undefined)[] = [];
+  const server = createGateway({ token: TOKEN, actions: {}, bus: new EventBus(), audit: () => {}, onStatus: (problem) => seen.push(problem) });
+  t.after(() => server.close());
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1/status`;
+  const post = async (body: unknown, token = TOKEN) =>
+    (await fetch(url, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(body) })).status;
+  assert.equal(await post({ state: "login_expired" }), 200);
+  assert.equal(await post({ state: "ok" }), 200);
+  assert.equal(await post({ state: "say something rude" }), 422);
+  assert.equal(await post({ state: "ok", text: "hello" }), 422);
+  assert.equal(await post({ state: "usage_limit" }, "wrong"), 401);
+  assert.deepEqual(seen, ["login_expired", undefined]);
+
+  const noticed: string[] = [];
+  const attendance = new Attendance("Clucky", {
+    connected: () => 1,
+    anyoneOnline: async () => true,
+    onAbsent: (why) => noticed.push(why),
+    onBack: () => noticed.push("back"),
+  });
+  attendance.report("login_expired");
+  await attendance.check();
+  await attendance.check();
+  assert.equal(attendance.absent, "login_expired");
+  attendance.report(undefined);
+  await attendance.check();
+  assert.deepEqual(noticed, ["login_expired", "back"]);
+});
+
 test("advancements become events, and chat cannot fake one", () => {
   const main = (text: string) => `[11:25:55] [Server thread/INFO]: ${text}`;
   assert.deepEqual(parseLine(main("Alex_Test has made the advancement [Stone Age]"), players), {

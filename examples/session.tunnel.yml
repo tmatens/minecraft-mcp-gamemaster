@@ -1,0 +1,28 @@
+# With session.yml: the gateway runs on another machine and is reached over SSH.
+services:
+  session:
+    depends_on:
+      tunnel:
+        condition: service_healthy
+  tunnel:
+    build: ../session/tunnel
+    environment:
+      TUNNEL_TO: ${TUNNEL_TO:?set TUNNEL_TO to user@host}
+    secrets: [tunnel_key, known_hosts]
+    networks:
+      session:
+        aliases: [gateway]
+      internet:
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    cpus: 0.25
+    pids_limit: 32
+    restart: unless-stopped
+
+secrets:
+  tunnel_key:
+    file: ./secrets/tunnel_key
+  known_hosts:
+    file: ./secrets/known_hosts

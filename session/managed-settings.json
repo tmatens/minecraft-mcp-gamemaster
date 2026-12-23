@@ -1,0 +1,8 @@
+{
+  "allowManagedHooksOnly": true,
+  "disableBypassPermissionsMode": "disable",
+  "allowedMcpServers": [{ "serverCommand": ["/usr/local/bin/node", "/app/dist/channel.js"] }],
+  "permissions": {
+    "deny": ["Bash", "Read", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "Agent"]
+  }
+}
