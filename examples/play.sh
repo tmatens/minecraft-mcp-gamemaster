@@ -16,9 +16,10 @@ workdir=${XDG_STATE_HOME:-$HOME/.local/state}/gamemaster
 mkdir -p "$workdir"
 cd "$workdir"
 
-# The channel is given the two values it needs and nothing else from this shell.
+# The channel is given the values it needs and nothing else from this shell.
 config=$(node -e 'console.log(JSON.stringify({mcpServers: {gamemaster: {command: process.execPath, args: [process.argv[1]],
-  env: {GAMEMASTER_URL: process.env.GAMEMASTER_URL, GAMEMASTER_TOKEN_FILE: process.env.GAMEMASTER_TOKEN_FILE}}}}))' \
+  env: {GAMEMASTER_URL: process.env.GAMEMASTER_URL, GAMEMASTER_TOKEN_FILE: process.env.GAMEMASTER_TOKEN_FILE,
+    GAMEMASTER_READY_FILE: process.env.GAMEMASTER_READY_FILE ?? ""}}}}))' \
   "$root/dist/channel.js")
 
 # The folder is read for project settings, so it must hold none: a settings file there could add hooks.
@@ -40,10 +41,6 @@ if [ -n "${REMOTE_CONTROL:-}" ]; then
   set -- --remote-control "$REMOTE_CONTROL"
 else
   set --
-fi
-# Optional: the first thing the session is told, as if the owner had typed it.
-if [ -n "${START_PROMPT:-}" ]; then
-  set -- "$START_PROMPT" "$@"
 fi
 
 # --tools ""            no shell, files or web
