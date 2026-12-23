@@ -1,0 +1,32 @@
+{
+  "character": { "name": "Pip", "colour": "yellow" },
+  "players": ["Alex_Test", "Robin_Test"],
+  "places": {
+    "home": { "dimension": "minecraft:overworld", "x": 0, "y": 100, "z": 0 }
+  },
+  "items": {
+    "minecraft:bread": 16,
+    "minecraft:golden_apple": 2
+  },
+  "events": {
+    "chicken_party": {
+      "description": "Five harmless chickens dance around the player for a few seconds.",
+      "steps": [
+        { "command": "title {player} title {\"text\":\"CHICKEN PARTY\",\"color\":\"gold\"}" },
+        { "command": "execute at {player} run summon minecraft:chicken ~ ~1 ~ {Tags:[\"gm_party\"],Invulnerable:1b,DeathLootTable:\"minecraft:empty\"}" },
+        { "command": "execute at {player} run summon minecraft:chicken ~ ~1 ~ {Tags:[\"gm_party\"],Invulnerable:1b,DeathLootTable:\"minecraft:empty\"}" },
+        { "command": "execute at {player} run summon minecraft:chicken ~ ~1 ~ {Tags:[\"gm_party\"],Invulnerable:1b,DeathLootTable:\"minecraft:empty\"}" },
+        { "command": "execute at {player} run summon minecraft:chicken ~ ~1 ~ {Tags:[\"gm_party\"],Invulnerable:1b,DeathLootTable:\"minecraft:empty\"}" },
+        { "command": "execute at {player} run summon minecraft:chicken ~ ~1 ~ {Tags:[\"gm_party\"],Invulnerable:1b,DeathLootTable:\"minecraft:empty\"}" },
+        { "wait_ms": 5000 }
+      ],
+      "cleanup": ["kill @e[tag=gm_party]"],
+      "cooldown_s": 300
+    }
+  },
+  "limits": {
+    "actions_per_minute": 30,
+    "gifts_per_player_per_hour": 6,
+    "heals_per_player_per_hour": 6
+  }
+}
