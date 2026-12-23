@@ -131,6 +131,10 @@ export class EventBus {
     for (const listener of this.#listeners) listener(full);
   }
 
+  get listeners(): number {
+    return this.#listeners.size;
+  }
+
   since(id: number): GameEvent[] {
     return this.#events.filter((event) => event.id > id);
   }

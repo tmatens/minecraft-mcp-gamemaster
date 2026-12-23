@@ -8,6 +8,7 @@ import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { ActionError, createActions, RateLimiter, settle, speechFilter, spoken } from "../src/actions.ts";
 import { parseConfig } from "../src/config.ts";
+import { Attendance } from "../src/attendance.ts";
 import { DeathLog } from "../src/deaths.ts";
 import { cleanText, EventBus, followFile, namesInEvents, parseLine } from "../src/events.ts";
 import { EventGate } from "../src/gate.ts";
@@ -700,6 +701,50 @@ test("a busy chat does not swallow the character's reminders", () => {
   assert.equal(gate.allows({ type: "chat", player: "Alex_Test", text: "hi" }), true);
   assert.equal(gate.allows({ type: "chat", player: "Alex_Test", text: "hi" }), false);
   assert.equal(gate.allows({ type: "reminder", player: "", text: "check" }), true);
+});
+
+test("nobody playing the character is noticed, once, and only when a player is there to miss it", async () => {
+  let now = 0;
+  let connected = 1;
+  let online = true;
+  const seen: string[] = [];
+  const attendance = new Attendance("Clucky", {
+    connected: () => connected,
+    anyoneOnline: async () => online,
+    onAbsent: (why) => seen.push(why),
+    onBack: () => seen.push("back"),
+    now: () => now,
+  });
+  const later = async (seconds: number) => {
+    now += seconds * 1000;
+    await attendance.check();
+  };
+  await later(600);
+  attendance.heard("hello everyone");
+  await later(600);
+  assert.deepEqual(seen, []);
+  // Called by name and no answer. An answer in time is fine.
+  attendance.heard("CLUCKY help");
+  await later(60);
+  attendance.acted();
+  await later(120);
+  assert.deepEqual(seen, []);
+  attendance.heard("clucky?");
+  await later(121);
+  await later(300);
+  assert.deepEqual(seen, ["silent"]);
+  attendance.acted();
+  await later(30);
+  assert.deepEqual(seen, ["silent", "back"]);
+  // Not connected, but nobody is playing either: that needs no warning until somebody joins.
+  connected = 0;
+  online = false;
+  await later(30);
+  await later(600);
+  assert.equal(seen.length, 2);
+  online = true;
+  await later(30);
+  assert.equal(seen.at(-1), "disconnected");
 });
 
 test("advancements become events, and chat cannot fake one", () => {

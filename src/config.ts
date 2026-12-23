@@ -78,6 +78,8 @@ export const configSchema = z.strictObject({
   character: z.strictObject({
     name: z.string().regex(/^[A-Za-z0-9_ ]{1,24}$/),
     colour: colour.default("yellow"),
+    /** Said once in game chat when a player is online and nobody has been playing the character for two minutes. */
+    away_message: z.string().min(1).max(200).optional(),
   }),
   /** Only these players are heard, and only these can be acted on. */
   players: z.array(playerName).min(1).max(50),

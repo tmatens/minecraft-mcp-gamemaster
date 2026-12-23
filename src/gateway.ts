@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-import { createActions, settle } from "./actions.ts";
+import { createActions, settle, spoken } from "./actions.ts";
 import { join } from "node:path";
+import { Attendance } from "./attendance.ts";
 import { setTimeout as sleep } from "node:timers/promises";
 import { loadConfig, readSecret, requireEnv } from "./config.ts";
 import { DeathLog, parseDeathLocation } from "./deaths.ts";
@@ -64,11 +65,32 @@ const watch = new EventWatch();
 const announce = (player: string, text: string) => pass({ type: "result", player, text });
 const ownNames = namesInEvents(config.events);
 
+const { name: characterName, colour, away_message: awayMessage } = config.character;
+const attendance = new Attendance(characterName, {
+  connected: () => bus.listeners,
+  anyoneOnline: async () => {
+    const names = (await rcon.run("list")).split(":").slice(1).join(":").split(",");
+    return names.some((name) => players.has(name.trim()));
+  },
+  onAbsent: (why) => {
+    // One fixed line that a log monitor can alert on. It names no player.
+    console.error(`CHARACTER_ABSENT sev=warn reason=${why}`);
+    if (!awayMessage) return;
+    const text = JSON.stringify([{ text: `<${characterName}> `, color: colour }, { text: spoken(awayMessage), color: "gray" }]);
+    rcon.run(`tellraw @a ${text}`).catch((error: Error) => console.error("cannot say the away message:", error.message));
+  },
+  onBack: () => console.error("CHARACTER_BACK sev=info"),
+});
+const attendanceTimer = setInterval(() => {
+  attendance.check().catch((error: Error) => console.error("cannot check attendance:", error.message));
+}, 30_000);
+
 const stopFollowing = followFile(
   requireEnv("MINECRAFT_LOG"),
   (line) => {
     const event = parseLine(line, players, ownNames);
     if (!event) return;
+    if (event.type === "chat") attendance.heard(event.text);
     if (event.type === "death") watch.note(event.player, "died");
     if (event.type === "leave") watch.note(event.player, "left the game");
     if (event.type === "death") {
@@ -93,7 +115,10 @@ const server = createGateway({
   token: readSecret(requireEnv("GAMEMASTER_TOKEN_FILE"), 32),
   actions: createActions(config, rcon, { notes, deaths, reminders, owed, watch, announce }),
   bus,
-  audit: record,
+  audit: (entry) => {
+    attendance.acted();
+    record(entry);
+  },
 });
 
 const host = process.env["GAMEMASTER_HOST"] ?? "127.0.0.1";
@@ -108,6 +133,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     watch.interrupt("was cut off by a restart of the gateway");
     for (let waited = 0; watch.player && waited < 7000; waited += 100) await sleep(100);
     await sleep(100);
+    clearInterval(attendanceTimer);
     stopFollowing();
     reminders.close();
     rcon.close();

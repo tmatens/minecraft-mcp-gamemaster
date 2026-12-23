@@ -78,7 +78,7 @@ The persona only shapes how the character talks and what it chooses to do. What 
 
 | Key | Meaning |
 |---|---|
-| `character` | Name and chat colour |
+| `character` | Name and chat colour, and optionally `away_message`: said once in game chat when nobody has been playing the character for two minutes |
 | `players` | The only players who are heard or acted on |
 | `places` | Named landing spots. A move is refused if the spot is blocked or has no floor |
 | `items` | Approved items, and the most per gift |
@@ -103,6 +103,8 @@ The gateway is configured with environment variables:
 | `GAMEMASTER_HOST`, `GAMEMASTER_PORT` | `127.0.0.1`, `8765` |
 | `GAMEMASTER_AUDIT_FILE` | standard output only. With a file, the log goes to both, so it outlives the container; the file is limited to 20 MB, plus one older file. One line for everything the session heard and for every action, so it reads as a transcript |
 | `GAMEMASTER_DATA_DIR` | not set: the character has no notes, and death spots and owed event cleanups are forgotten when the gateway restarts |
+
+If a player is online and no session is connected for two minutes, or a player calls the character by name and nothing comes back for two minutes, the gateway writes `CHARACTER_ABSENT sev=warn reason=disconnected` (or `reason=silent`) to its log, and `CHARACTER_BACK sev=info` when it is over. Point your log alerts at that line to hear about it before the children do.
 
 ## What the character hears
 
