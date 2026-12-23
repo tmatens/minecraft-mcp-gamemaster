@@ -6,6 +6,7 @@ import { cleanText } from "./events.ts";
 import { MAX_NOTE_LENGTH, MAX_NOTES, type NotesStore } from "./notes.ts";
 import type { Owed, OwedCleanups } from "./owed.ts";
 import { MAX_REMINDERS, type Reminders } from "./reminders.ts";
+import type { EventWatch } from "./watch.ts";
 import type { CommandRunner } from "./rcon.ts";
 
 /** A refusal or failure that is safe to show to the model. */
@@ -96,6 +97,8 @@ const MONSTERS = [
 ];
 
 const MINUTE = 60_000;
+/** An event with more waiting than this runs in the background. */
+const LONG_EVENT_MS = 10_000;
 const HOUR = 60 * MINUTE;
 
 export type Action = {
@@ -133,9 +136,12 @@ export function createActions(
     deaths?: DeathLog;
     reminders?: Reminders;
     owed?: OwedCleanups;
+    watch?: EventWatch;
+    /** Tells the session how a long event ended. Without it every event is waited for. */
+    announce?: (player: string, text: string) => void;
   } = {},
 ): Record<string, Action> {
-  const { limiter = new RateLimiter(), settleMs = 1000, notes, deaths, reminders, owed } = options;
+  const { limiter = new RateLimiter(), settleMs = 1000, notes, deaths, reminders, owed, watch, announce } = options;
   const player = z.enum(config.players as [string, ...string[]]);
   const unspeakable = speechFilter(config.never_say);
   let eventRunning = false;
@@ -557,41 +563,57 @@ export function createActions(
         }
         eventRunning = true;
         eventPlayer = name;
-        // Written down before the first command, so a crash or a restart half-way still leaves the cleanup owed.
-        const debt = { id: `${Date.now()}-${eventName}-${name}`, player: name, event: eventName, commands: event.cleanup.map(fill) };
-        if (debt.commands.length > 0) owed?.add(debt);
-        let cleaned = false;
-        const checks = new Map<string, number>();
-        try {
-          for (const step of event.steps) {
-            if ("wait_ms" in step) {
-              await sleep(step.wait_ms);
-              continue;
-            }
-            if ("check" in step) {
-              // Only a count leaves here: the game's answer can hold names that anybody chose.
-              const answer = /^Test passed(?:[.,] count: (\d+))?/i.exec(await rcon.run(fill(step.check)));
-              const count = answer ? Number(answer[1] ?? 1) : 0;
-              checks.set(step.as, count);
-              if (step.end_event_if === (count === 0 ? "none" : "some")) break;
-              continue;
-            }
-            const times = typeof step.times === "number" ? step.times : numbers[step.times]!;
-            for (let done = 0; done < times; done++) await command(fill(step.command));
-          }
-        } finally {
+        watch?.start(name);
+        const pause = async (ms: number) => {
+          for (let left = ms; left > 0 && !watch?.reason; left -= 500) await sleep(Math.min(left, 500));
+        };
+        const run = async (): Promise<string> => {
+          // Written down before the first command, so a crash or a restart half-way still leaves the cleanup owed.
+          const debt = { id: `${Date.now()}-${eventName}-${name}`, player: name, event: eventName, commands: event.cleanup.map(fill) };
+          let cleaned = false;
+          let stopped: string | undefined;
+          const checks = new Map<string, number>();
           try {
-            cleaned = await settle(rcon, debt, owed);
+            if (debt.commands.length > 0) owed?.add(debt);
+            for (const step of event.steps) {
+              if ("wait_ms" in step) await pause(step.wait_ms);
+              stopped = watch?.reason;
+              if (stopped) break;
+              if ("wait_ms" in step) continue;
+              if ("check" in step) {
+                // Only a count leaves here: the game's answer can hold names that anybody chose.
+                const answer = /^Test passed(?:[.,] count: (\d+))?/i.exec(await rcon.run(fill(step.check)));
+                const count = answer ? Number(answer[1] ?? 1) : 0;
+                checks.set(step.as, count);
+                if (step.end_event_if === (count === 0 ? "none" : "some")) break;
+                continue;
+              }
+              const times = typeof step.times === "number" ? step.times : numbers[step.times]!;
+              for (let done = 0; done < times; done++) await command(fill(step.command));
+            }
           } finally {
-            eventRunning = false;
-            eventPlayer = undefined;
+            try {
+              cleaned = await settle(rcon, debt, owed);
+            } finally {
+              eventRunning = false;
+              eventPlayer = undefined;
+              watch?.stop();
+            }
           }
-        }
-        const seen = [...checks].map(([as, count]) => `; ${as}: ${count}`).join("");
-        if (!cleaned) {
-          return `ran ${eventName} for ${name}${seen}, but the cleanup could not finish; it will be done when ${name} is next online`;
-        }
-        return `ran ${eventName} for ${name}${seen}`;
+          // After a death or a departure the counts say nothing about who won, so they are left out.
+          const seen = stopped ? "" : [...checks].map(([as, count]) => `; ${as}: ${count}`).join("");
+          const ending = stopped ? `stopped ${eventName}: ${name} ${stopped} before it was over, so it was not won` : `ran ${eventName} for ${name}${seen}`;
+          return cleaned ? ending : `${ending}, but the cleanup could not finish; it will be done when ${name} is next online`;
+        };
+        const waits = event.steps.reduce((total, step) => total + ("wait_ms" in step ? step.wait_ms : 0), 0);
+        if (!announce || waits <= LONG_EVENT_MS) return run();
+        // A long event goes on by itself, so the character can talk while it runs.
+        run().then(
+          (result) => announce(name, result),
+          (error: Error) =>
+            announce(name, `${eventName} for ${name} broke off: ${error instanceof ActionError ? error.message : "the game server did not answer"}`),
+        );
+        return `started ${eventName} for ${name}; it takes up to ${Math.ceil(waits / 1000)} seconds. A result event will tell you how it ended. Until then you do not know.`;
       },
     };
   }

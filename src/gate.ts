@@ -18,6 +18,8 @@ export class EventGate {
   }
 
   allows(event: ParsedEvent): boolean {
+    // How an event ended is the gateway's own word, and the character is waiting for it.
+    if (event.type === "result") return true;
     // Anyone can join and leave over and over; two notices a minute is plenty.
     if (event.type === "stranger") return this.#limiter.take("stranger", 2, MINUTE);
     if (!this.#limiter.take(`player:${event.player}`, this.#limits.heard_per_player_per_minute, MINUTE)) return false;

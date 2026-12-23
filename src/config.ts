@@ -28,7 +28,7 @@ const event = z
      * "times" repeats a command: a fixed count, or the name of a number.
      *
      * A "check" is a command that asks the game a yes-or-no question, written as "execute if ..." or
-     * "execute unless ...". The character is told only the count under the name in "as" (0 for no),
+     * "execute unless ...", with "at {player}" in between when the place matters. The character is told only the count under the name in "as" (0 for no),
      * never the game's own words. "end_event_if" stops the event there and goes to the cleanup, so a
      * fight can end when the boss is gone and need not run out its clock.
      */
@@ -38,7 +38,9 @@ const event = z
           z.strictObject({ command, times: z.union([z.int().min(1).max(50), id]).default(1) }),
           z.strictObject({ wait_ms: z.int().min(0).max(10_000) }),
           z.strictObject({
-            check: command.regex(/^execute (if|unless) /, 'a check starts with "execute if" or "execute unless"'),
+            check: command
+              .regex(/^execute (?:at \{player\} )?(?:if|unless) /, 'a check starts with "execute if", "execute unless" or "execute at {player} if"')
+              .refine((text) => !/\brun\b/.test(text), "a check only asks, so it cannot contain run"),
             as: id,
             end_event_if: z.enum(["none", "some"]).optional(),
           }),

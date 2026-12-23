@@ -3,13 +3,14 @@ import { createActions, settle } from "./actions.ts";
 import { join } from "node:path";
 import { loadConfig, readSecret, requireEnv } from "./config.ts";
 import { DeathLog, parseDeathLocation } from "./deaths.ts";
-import { EventBus, followFile, parseLine, type ParsedEvent } from "./events.ts";
+import { EventBus, followFile, namesInEvents, parseLine, type ParsedEvent } from "./events.ts";
 import { EventGate } from "./gate.ts";
 import { auditLog } from "./log.ts";
 import { NotesStore } from "./notes.ts";
 import { OwedCleanups } from "./owed.ts";
 import { Rcon } from "./rcon.ts";
 import { Reminders } from "./reminders.ts";
+import { EventWatch } from "./watch.ts";
 import { createGateway, type AuditEntry, type HeardEntry } from "./server.ts";
 
 const config = loadConfig(requireEnv("GAMEMASTER_CONFIG"));
@@ -50,11 +51,17 @@ const pass = (event: ParsedEvent) => {
 };
 const reminders = new Reminders((text) => pass({ type: "reminder", player: "", text }));
 
+const watch = new EventWatch();
+const announce = (player: string, text: string) => pass({ type: "result", player, text });
+const ownNames = namesInEvents(config.events);
+
 const stopFollowing = followFile(
   requireEnv("MINECRAFT_LOG"),
   (line) => {
-    const event = parseLine(line, players);
+    const event = parseLine(line, players, ownNames);
     if (!event) return;
+    if (event.type === "death") watch.note(event.player, "died");
+    if (event.type === "leave") watch.note(event.player, "left the game");
     if (event.type === "death") {
       // Ask the game where, right away: it only remembers the latest death.
       rcon
@@ -75,7 +82,7 @@ const stopFollowing = followFile(
 
 const server = createGateway({
   token: readSecret(requireEnv("GAMEMASTER_TOKEN_FILE"), 32),
-  actions: createActions(config, rcon, { notes, deaths, reminders, owed }),
+  actions: createActions(config, rcon, { notes, deaths, reminders, owed, watch, announce }),
   bus,
   audit: record,
 });
