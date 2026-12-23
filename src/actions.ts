@@ -190,7 +190,8 @@ export function createActions(
         );
         if (!safe.includes("Test passed")) continue;
         await command(`effect give ${name} minecraft:resistance 30 4 true`);
-        await command(`${inDimension} run tp ${name} ${x}.5 ${feet} ${depth}.5`);
+        // The middle of the block that was checked. Writing "-186.5" for block -186 would land in block -187.
+        await command(`${inDimension} run tp ${name} ${(x + 0.5).toFixed(1)} ${feet} ${(depth + 0.5).toFixed(1)}`);
         return;
       }
       throw new ActionError(`${label} is not safe to land on right now`);
