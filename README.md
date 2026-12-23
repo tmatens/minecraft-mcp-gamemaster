@@ -55,6 +55,8 @@ This sets up a small test server on your own computer, with the gateway next to 
 - [Claude Code](https://code.claude.com/docs/en/overview), signed in
 - Minecraft Java Edition, to join and talk to the character
 
+The steps are tested on Linux. They should work on macOS too, and on Windows inside [WSL](https://learn.microsoft.com/windows/wsl/), but I have not tried either.
+
 **1. Get the code and build it.**
 
 ```sh
