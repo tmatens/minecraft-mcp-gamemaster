@@ -6,7 +6,7 @@ import { cleanText } from "./events.ts";
 import { MAX_NOTE_LENGTH, MAX_NOTES, type NotesStore } from "./notes.ts";
 import type { Owed, OwedCleanups } from "./owed.ts";
 import { MAX_REMINDERS, type Reminders } from "./reminders.ts";
-import type { EventWatch } from "./watch.ts";
+import { EventWatch } from "./watch.ts";
 import type { CommandRunner } from "./rcon.ts";
 
 /** A refusal or failure that is safe to show to the model. */
@@ -31,6 +31,11 @@ export class RateLimiter {
     if (allowed) recent.push(now);
     this.#uses.set(key, recent);
     return allowed;
+  }
+
+  /** Takes back the latest use, for something that turned out not to happen. */
+  giveBack(key: string): void {
+    this.#uses.get(key)?.pop();
   }
 
   /** Seconds until the next use of a full key would be allowed. */
@@ -141,14 +146,14 @@ export function createActions(
     announce?: (player: string, text: string) => void;
   } = {},
 ): Record<string, Action> {
-  const { limiter = new RateLimiter(), settleMs = 1000, notes, deaths, reminders, owed, watch, announce } = options;
+  const { limiter = new RateLimiter(), settleMs = 1000, notes, deaths, reminders, owed, watch = new EventWatch(), announce } = options;
   const player = z.enum(config.players as [string, ...string[]]);
   const unspeakable = speechFilter(config.never_say);
-  let eventRunning = false;
-  let eventPlayer: string | undefined;
+  /** Players on their way somewhere: no event starts for them until they have arrived. */
+  const moving = new Set<string>();
   // A player who is moved away half-way leaves the event's creatures behind in chunks nobody has loaded.
   const notMidEvent = (name: string) => {
-    if (eventRunning && eventPlayer === name) throw new ActionError(`${name} is in the middle of an event; wait until it ends`);
+    if (watch.player === name) throw new ActionError(`${name} is in the middle of an event; wait until it ends`);
   };
 
   const command = async (text: string): Promise<string> => {
@@ -184,6 +189,7 @@ export function createActions(
     limit(`move:${name}`, config.limits.moves_per_player_per_hour, HOUR, `${name} has been moved enough this hour`);
     // If the answer never comes, the server may still have loaded the chunk, so it is released all the same.
     let forced = true;
+    moving.add(name);
     try {
       forced = /^Marked/.test(await command(`${inDimension} run forceload add ${x} ${depth}`));
       await sleep(settleMs);
@@ -202,6 +208,7 @@ export function createActions(
       }
       throw new ActionError(`${label} is not safe to land on right now`);
     } finally {
+      moving.delete(name);
       if (forced) {
         // Tried twice, and a failure here does not turn a move that worked into an error.
         const release = `${inDimension} run forceload remove ${x} ${depth}`;
@@ -351,6 +358,8 @@ export function createActions(
       input: z.strictObject({ player }),
       async run({ player: name }: { player: string }) {
         await requireOnline(name);
+        // The event's own creatures would vanish too, and an empty arena looks like a win.
+        if (watch.player) throw new ActionError(`${watch.player} is in an event, and its monsters would vanish too; heal the player, or wait until it ends`);
         limit(`rescue:${name}`, config.limits.rescues_per_player_per_hour, HOUR, `${name} has been rescued enough this hour`);
         // Dropped far below the world, so nothing is left to pick up and this is no way to farm loot.
         for (const type of MONSTERS) {
@@ -372,6 +381,7 @@ export function createActions(
         for (const each of [name, to]) if (!here.includes(each)) throw new ActionError(`${each} is not online`);
         limit(`move:${name}`, config.limits.moves_per_player_per_hour, HOUR, `${name} has been moved enough this hour`);
         await command(`effect give ${name} minecraft:resistance 30 4 true`);
+        notMidEvent(name);
         await command(`tp ${name} ${to}`);
         return `moved ${name} to ${to}`;
       },
@@ -554,65 +564,85 @@ export function createActions(
         const fill = (text: string) =>
           Object.keys(event.numbers).reduce((filled, key) => filled.replaceAll(`{${key}}`, String(numbers[key])), text.replaceAll("{player}", name));
         await requireOnline(name);
-        if (eventRunning) throw new ActionError("another event is still running; try again when it has finished");
+        if (moving.has(name)) throw new ActionError(`${name} is being moved; try again in a moment`);
+        if (watch.player) throw new ActionError("another event is still running; try again when it has finished");
         // Each player has their own cooldown, so one child's turn does not cost another theirs.
         const cooldown = `event:${eventName}:${name}`;
         if (!limiter.take(cooldown, 1, event.cooldown_s * 1000)) {
           const seconds = limiter.secondsLeft(cooldown, event.cooldown_s * 1000);
           throw new ActionError(`${eventName} is cooling down for ${name}; it can run again in ${seconds} seconds`);
         }
-        eventRunning = true;
-        eventPlayer = name;
-        watch?.start(name);
-        const pause = async (ms: number) => {
-          for (let left = ms; left > 0 && !watch?.reason; left -= 500) await sleep(Math.min(left, 500));
-        };
+        watch.start(name);
+        let acted = false;
         const run = async (): Promise<string> => {
           // Written down before the first command, so a crash or a restart half-way still leaves the cleanup owed.
           const debt = { id: `${Date.now()}-${eventName}-${name}`, player: name, event: eventName, commands: event.cleanup.map(fill) };
           let cleaned = false;
           let stopped: string | undefined;
           const checks = new Map<string, number>();
+          const reached: Extract<(typeof event.steps)[number], { check: string }>[] = [];
+          /** Asks the game, and says whether the event is over. Only a clear yes or no counts: an error is not "the boss is gone". */
+          const ask = async (step: (typeof reached)[number]): Promise<boolean> => {
+            const text = (await rcon.run(fill(step.check))).trim();
+            // Only a count leaves here: the game's answer can hold names that anybody chose.
+            const answer = /^Test passed(?:[.,] count: (\d+))?/i.exec(text);
+            if (!answer && !/^Test failed/i.test(text)) throw new ActionError(`the game did not answer the check "${step.as}"`);
+            const count = answer ? Number(answer[1] ?? 1) : 0;
+            checks.set(step.as, count);
+            return step.end_event_if === (count === 0 ? "none" : "some");
+          };
+          /** Waits, but not past a death, a departure or the end of the fight. */
+          const pause = async (ms: number): Promise<boolean> => {
+            for (let waited = 0; waited < ms && !watch.reason; waited += 500) {
+              await sleep(Math.min(ms - waited, 500));
+              if (waited % 2000 !== 1500 || watch.reason) continue;
+              for (const step of reached) if (await ask(step)) return true;
+            }
+            return false;
+          };
           try {
             if (debt.commands.length > 0) owed?.add(debt);
+            for (const text of debt.commands) await rcon.run(text);
             for (const step of event.steps) {
-              if ("wait_ms" in step) await pause(step.wait_ms);
-              stopped = watch?.reason;
-              if (stopped) break;
+              const over = "wait_ms" in step && (await pause(step.wait_ms));
+              stopped = watch.reason;
+              if (stopped || over) break;
               if ("wait_ms" in step) continue;
               if ("check" in step) {
-                // Only a count leaves here: the game's answer can hold names that anybody chose.
-                const answer = /^Test passed(?:[.,] count: (\d+))?/i.exec(await rcon.run(fill(step.check)));
-                const count = answer ? Number(answer[1] ?? 1) : 0;
-                checks.set(step.as, count);
-                if (step.end_event_if === (count === 0 ? "none" : "some")) break;
+                reached.push(step);
+                if (await ask(step)) break;
                 continue;
               }
               const times = typeof step.times === "number" ? step.times : numbers[step.times]!;
-              for (let done = 0; done < times; done++) await command(fill(step.command));
+              for (let done = 0; done < times; done++) {
+                await command(fill(step.command));
+                acted = true;
+              }
             }
           } finally {
+            // An event that never got going does not cost the player their turn.
+            if (!acted) limiter.giveBack(cooldown);
             try {
               cleaned = await settle(rcon, debt, owed);
             } finally {
-              eventRunning = false;
-              eventPlayer = undefined;
-              watch?.stop();
+              watch.stop();
             }
           }
           // After a death or a departure the counts say nothing about who won, so they are left out.
           const seen = stopped ? "" : [...checks].map(([as, count]) => `; ${as}: ${count}`).join("");
-          const ending = stopped ? `stopped ${eventName}: ${name} ${stopped} before it was over, so it was not won` : `ran ${eventName} for ${name}${seen}`;
+          const ending = stopped ? `stopped ${eventName}: ${name} ${stopped} before a win was seen, so it does not count as won` : `ran ${eventName} for ${name}${seen}`;
           return cleaned ? ending : `${ending}, but the cleanup could not finish; it will be done when ${name} is next online`;
         };
         const waits = event.steps.reduce((total, step) => total + ("wait_ms" in step ? step.wait_ms : 0), 0);
         if (!announce || waits <= LONG_EVENT_MS) return run();
         // A long event goes on by itself, so the character can talk while it runs.
-        run().then(
-          (result) => announce(name, result),
-          (error: Error) =>
-            announce(name, `${eventName} for ${name} broke off: ${error instanceof ActionError ? error.message : "the game server did not answer"}`),
-        );
+        run()
+          .catch((error: Error) => {
+            const why = error instanceof ActionError ? error.message : "the game server did not answer";
+            return `${eventName} for ${name} broke off: ${why}. Nobody knows how it would have ended.`;
+          })
+          .then((result) => announce(name, result))
+          .catch((error: Error) => console.error("cannot announce a result:", error.message));
         return `started ${eventName} for ${name}; it takes up to ${Math.ceil(waits / 1000)} seconds. A result event will tell you how it ended. Until then you do not know.`;
       },
     };

@@ -501,7 +501,7 @@ test("a long event runs by itself, and a lost fight is never reported as a win",
   // The boss is gone by now as far as the game can say, but the player died: that is not a win.
   watch.note("Alex_Test", "died");
   await sleep(700);
-  assert.deepEqual(results, ["Alex_Test: stopped fight: Alex_Test died before it was over, so it was not won"]);
+  assert.deepEqual(results, ["Alex_Test: stopped fight: Alex_Test died before a win was seen, so it does not count as won"]);
   assert.equal(game.commands.at(-1), "kill @e[tag=boss]");
   // An old death does not end the next event.
   await start();
@@ -509,7 +509,85 @@ test("a long event runs by itself, and a lost fight is never reported as a win",
   assert.equal(results.length, 1);
   watch.note("Alex_Test", "left the game");
   await sleep(700);
-  assert.match(results[1]!, /left the game before it was over/);
+  assert.match(results[1]!, /left the game before a win was seen/);
+});
+
+/** A game that knows whether the boss is alive, with an event that runs in the background. */
+function arena() {
+  const game = new FakeGame();
+  game.online = "Alex_Test, Robin_Test";
+  const world = { boss: "Test passed. Count: 1" };
+  const run = game.run.bind(game);
+  game.run = async (text: string) => {
+    if (!text.startsWith("execute if entity")) return run(text);
+    game.commands.push(text);
+    return world.boss;
+  };
+  const fight = {
+    description: "A test.",
+    steps: [
+      { command: "summon minecraft:zombie" },
+      { check: "execute if entity @e[tag=boss]", as: "left", end_event_if: "none" },
+      { wait_ms: 10_000 },
+      { wait_ms: 10_000 },
+    ],
+    cleanup: ["kill @e[tag=boss]"],
+    cooldown_s: 600,
+  };
+  const watch = new EventWatch();
+  const results: string[] = [];
+  const config = parseConfig({ ...example, events: { fight } });
+  const actions = createActions(config, game, { settleMs: 50, watch, announce: (_, text) => results.push(text) });
+  const start = (player = "Alex_Test") => actions["run_event"]!.run({ event: "fight", player });
+  return { game, world, watch, results, actions, start };
+}
+
+test("a running event is not disturbed by other actions", async () => {
+  const { game, watch, actions, start } = arena();
+  // Somebody on their way to a place does not get an event until they are there.
+  const trip = actions["send_to_place"]!.run({ player: "Alex_Test", place: "home" });
+  await sleep(10);
+  await assert.rejects(start(), refused(/being moved/));
+  await trip;
+  await start();
+  await sleep(20);
+  // The first thing an event does is clear what an older one left behind.
+  assert.ok(game.commands.indexOf("kill @e[tag=boss]") < game.commands.indexOf("summon minecraft:zombie"));
+  // Making monsters vanish would take the boss too, whoever it is done for.
+  for (const player of ["Alex_Test", "Robin_Test"]) {
+    await assert.rejects(actions["shoo_monsters"]!.run({ player }), refused(/Alex_Test is in an event/));
+  }
+  await assert.rejects(actions["send_to_player"]!.run({ player: "Alex_Test", to: "Robin_Test" }), refused(/middle of an event/));
+  watch.interrupt("was cut off");
+  await sleep(600);
+  assert.equal(watch.player, undefined);
+  assert.match(await actions["shoo_monsters"]!.run({ player: "Alex_Test" }), /cleared/);
+});
+
+test("a fight ends soon after the boss falls, and an error is never taken for a win", async () => {
+  const { world, results, start } = arena();
+  await start();
+  world.boss = "Test failed";
+  await sleep(2300);
+  assert.deepEqual(results, ["ran fight for Alex_Test; left: 0"]);
+  // No answer, or an error, says nothing about the boss.
+  for (const answer of ["", "Incorrect argument for command<--[HERE]"]) {
+    const other = arena();
+    await other.start();
+    other.world.boss = answer;
+    await sleep(2300);
+    assert.match(other.results[0]!, /broke off: the game did not answer the check "left"\. Nobody knows/);
+  }
+});
+
+test("an event that never got going does not cost the player their turn", async () => {
+  const { game, results, start } = arena();
+  game.fail = /^summon/;
+  await start();
+  await sleep(50);
+  assert.match(results[0]!, /broke off/);
+  game.fail = undefined;
+  await start();
 });
 
 test("a death message keeps the names the owner gave to event creatures", () => {
@@ -615,6 +693,13 @@ test("a flood of chat or of strangers is dropped before it reaches the session",
   assert.deepEqual([stranger(), stranger(), stranger()], [true, true, false]);
   now = 60_001;
   assert.ok(chat("Alex_Test") && stranger());
+});
+
+test("a busy chat does not swallow the character's reminders", () => {
+  const gate = new EventGate(parseConfig({ ...example, limits: { heard_per_minute: 1 } }).limits);
+  assert.equal(gate.allows({ type: "chat", player: "Alex_Test", text: "hi" }), true);
+  assert.equal(gate.allows({ type: "chat", player: "Alex_Test", text: "hi" }), false);
+  assert.equal(gate.allows({ type: "reminder", player: "", text: "check" }), true);
 });
 
 test("advancements become events, and chat cannot fake one", () => {

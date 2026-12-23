@@ -1,4 +1,4 @@
-import { appendFileSync, renameSync, statSync } from "node:fs";
+import { appendFileSync, renameSync, statSync, truncateSync } from "node:fs";
 
 export const MAX_LOG_BYTES = 20 * 1024 * 1024;
 
@@ -11,9 +11,18 @@ export function auditLog(file?: string, maxBytes = MAX_LOG_BYTES, print: (line: 
   return (entry: object): void => {
     const line = JSON.stringify(entry);
     if (file) {
-      const size = statSync(file, { throwIfNoEntry: false })?.size ?? 0;
-      if (size > 0 && size + Buffer.byteLength(line) + 1 > maxBytes) renameSync(file, `${file}.1`);
-      appendFileSync(file, `${line}\n`, { mode: 0o600 });
+      let size = statSync(file, { throwIfNoEntry: false })?.size ?? 0;
+      if (size > 0 && size + Buffer.byteLength(line) + 1 > maxBytes) {
+        renameSync(file, `${file}.1`);
+        size = 0;
+      }
+      try {
+        appendFileSync(file, `${line}\n`, { mode: 0o600 });
+      } catch (error) {
+        // A full disk can take half a line, which would spoil the next one too.
+        if (statSync(file, { throwIfNoEntry: false })) truncateSync(file, size);
+        throw error;
+      }
     }
     print(line);
   };

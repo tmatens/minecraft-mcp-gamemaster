@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { createActions, settle } from "./actions.ts";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { loadConfig, readSecret, requireEnv } from "./config.ts";
 import { DeathLog, parseDeathLocation } from "./deaths.ts";
 import { EventBus, followFile, namesInEvents, parseLine, type ParsedEvent } from "./events.ts";
@@ -30,9 +31,17 @@ const record: (entry: AuditEntry | HeardEntry) => void = auditLog(auditFile);
 const owed = new OwedCleanups(dataDir ? join(dataDir, "owed.json") : undefined);
 /** Pays the cleanups a player still owes from an event that could not finish. */
 const settleOwed = async (player: string) => {
-  for (const debt of owed.for(player)) {
-    const done = await settle(rcon, debt, owed).catch(() => false);
-    console.error(`cleanup of ${debt.event} for ${player}: ${done ? "done" : "still owed"}`);
+  // An old cleanup would take a running event's creatures with it, so it waits for its turn.
+  while (watch.player) await sleep(1000);
+  // Holding the watch keeps a new event from starting in the middle of this.
+  watch.start(player);
+  try {
+    for (const debt of owed.for(player)) {
+      const done = await settle(rcon, debt, owed).catch(() => false);
+      console.error(`cleanup of ${debt.event} for ${player}: ${done ? "done" : "still owed"}`);
+    }
+  } finally {
+    watch.stop();
   }
 };
 const gate = new EventGate(config.limits);
@@ -94,7 +103,11 @@ server.listen(port, host, () => console.error(`gateway listening on ${host}:${po
 setTimeout(() => owed.players().forEach((player) => void settleOwed(player)), 5000).unref();
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.once(signal, () => {
+  process.once(signal, async () => {
+    // A running event stops, cleans up and says so; Docker allows ten seconds.
+    watch.interrupt("was cut off by a restart of the gateway");
+    for (let waited = 0; watch.player && waited < 7000; waited += 100) await sleep(100);
+    await sleep(100);
     stopFollowing();
     reminders.close();
     rcon.close();

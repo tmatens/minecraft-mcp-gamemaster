@@ -30,7 +30,8 @@ const event = z
      * A "check" is a command that asks the game a yes-or-no question, written as "execute if ..." or
      * "execute unless ...", with "at {player}" in between when the place matters. The character is told only the count under the name in "as" (0 for no),
      * never the game's own words. "end_event_if" stops the event there and goes to the cleanup, so a
-     * fight can end when the boss is gone and need not run out its clock.
+     * fight can end when the boss is gone and need not run out its clock. In a long event every check
+     * that has been reached is asked again every two seconds during the waits after it.
      */
     steps: z
       .array(
@@ -40,7 +41,7 @@ const event = z
           z.strictObject({
             check: command
               .regex(/^execute (?:at \{player\} )?(?:if|unless) /, 'a check starts with "execute if", "execute unless" or "execute at {player} if"')
-              .refine((text) => !/\brun\b/.test(text), "a check only asks, so it cannot contain run"),
+              .refine((text) => !/\b(?:run|function)\b/.test(text), "a check only asks, so it cannot contain run or function"),
             as: id,
             end_event_if: z.enum(["none", "some"]).optional(),
           }),
@@ -48,7 +49,7 @@ const event = z
       )
       .min(1)
       .max(100),
-  /** Always runs, also when a step fails. */
+  /** Runs before the first step, to clear what an earlier event left, and always at the end, also when a step fails. */
   cleanup: z.array(command).max(20).default([]),
     cooldown_s: z.int().min(0).default(60),
   })
