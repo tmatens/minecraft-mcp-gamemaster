@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import * as z from "zod";
 import type { Config } from "./config.ts";
@@ -538,19 +539,37 @@ export function createActions(
     const summary = (name: string) => {
       const event = config.events[name]!;
       const numbers = Object.entries(event.numbers).map(([key, range]) => `${key} ${range.min} to ${range.max}`);
-      return `${name}${numbers.length > 0 ? ` (numbers: ${numbers.join(", ")})` : ""}: ${event.description}`;
+      const choices = Object.entries(event.choices).map(([key, options]) => `${key} = ${Object.keys(options).join(" | ")}`);
+      const texts = Object.entries(event.texts).map(([key, { max_length }]) => `${key} = your own words, up to ${max_length} characters`);
+      const details = [
+        ...(numbers.length > 0 ? [`numbers: ${numbers.join(", ")}`] : []),
+        ...(choices.length + texts.length > 0 ? [`choices: ${[...texts, ...choices].join("; ")}`] : []),
+      ];
+      return `${name}${details.length > 0 ? ` (${details.join(". ")})` : ""}: ${event.description}`;
     };
     actions["run_event"] = {
       description:
         "Run a scripted event the server owner approved. Some take numbers, which you choose inside the range shown, " +
-        "for example to make it easier for a younger player. " +
+        "for example to make it easier for a younger player. Some take choices, so you can make up your own version; " +
+        "a choice you leave out is picked at random. " +
         events.map(summary).join(" "),
       input: z.strictObject({
         event: z.enum(events as [string, ...string[]]),
         player,
         numbers: z.record(z.string().max(32), z.int()).optional(),
+        choices: z.record(z.string().max(32), z.string().max(40)).optional(),
       }),
-      async run({ event: eventName, player: name, numbers = {} }: { event: string; player: string; numbers?: Record<string, number> }) {
+      async run({
+        event: eventName,
+        player: name,
+        numbers = {},
+        choices = {},
+      }: {
+        event: string;
+        player: string;
+        numbers?: Record<string, number>;
+        choices?: Record<string, string>;
+      }) {
         const event = config.events[eventName]!;
         for (const key of Object.keys(numbers)) {
           if (!Object.hasOwn(event.numbers, key)) throw new ActionError(`${eventName} has no number called ${key}`);
@@ -561,8 +580,32 @@ export function createActions(
             throw new ActionError(`${eventName} needs ${key} from ${range.min} to ${range.max}`);
           }
         }
-        const fill = (text: string) =>
-          Object.keys(event.numbers).reduce((filled, key) => filled.replaceAll(`{${key}}`, String(numbers[key])), text.replaceAll("{player}", name));
+        for (const key of Object.keys(choices)) {
+          if (!Object.hasOwn(event.choices, key) && !Object.hasOwn(event.texts, key)) throw new ActionError(`${eventName} has no choice called ${key}`);
+        }
+        const words = new Map<string, string>();
+        const picked: string[] = [];
+        for (const [key, options] of Object.entries(event.choices)) {
+          const all = Object.keys(options);
+          const pick = choices[key] ?? all[randomInt(all.length)]!;
+          if (!Object.hasOwn(options, pick)) throw new ActionError(`${key} can be: ${all.join(", ")}`);
+          words.set(key, options[pick]!);
+          picked.push(`${key} ${pick}`);
+        }
+        for (const [key, { max_length }] of Object.entries(event.texts)) {
+          const text = choices[key]?.trim() ?? "";
+          if (text.length > max_length || !/^[\p{L}\p{N}][\p{L}\p{N} '-]*$/u.test(text)) {
+            throw new ActionError(`${eventName} needs ${key}: up to ${max_length} letters, digits, spaces, - and '`);
+          }
+          const objection = unspeakable(text);
+          if (objection) throw new ActionError(objection);
+          words.set(key, text);
+        }
+        for (const key of Object.keys(event.numbers)) words.set(key, String(numbers[key]));
+        words.set("player", name);
+        const once = (text: string) => [...words].reduce((filled, [key, value]) => filled.replaceAll(`{${key}}`, () => value), text);
+        // Twice, so an option may itself use {player}, a number or another choice. What the character typed holds no braces.
+        const fill = (text: string) => once(once(text));
         await requireOnline(name);
         if (moving.has(name)) throw new ActionError(`${name} is being moved; try again in a moment`);
         if (watch.player) throw new ActionError("another event is still running; try again when it has finished");
@@ -643,7 +686,7 @@ export function createActions(
           })
           .then((result) => announce(name, result))
           .catch((error: Error) => console.error("cannot announce a result:", error.message));
-        return `started ${eventName} for ${name}; it takes up to ${Math.ceil(waits / 1000)} seconds. A result event will tell you how it ended. Until then you do not know.`;
+        return `started ${eventName} for ${name}${picked.length > 0 ? ` with ${picked.join(", ")}` : ""}; it takes up to ${Math.ceil(waits / 1000)} seconds. A result event will tell you how it ended. Until then you do not know.`;
       },
     };
   }

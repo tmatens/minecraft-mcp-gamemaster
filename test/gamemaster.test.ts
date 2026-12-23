@@ -591,6 +591,45 @@ test("an event that never got going does not cost the player their turn", async 
   await start();
 });
 
+test("the character can make up its own version of an event, but only from the owner's parts", async () => {
+  const made = {
+    description: "A test.",
+    numbers: { health: { min: 10, max: 50 } },
+    choices: {
+      creature: { zombie: "minecraft:zombie", husk: "minecraft:husk" },
+      power: { fast: "effect give {player} minecraft:speed {health}", none: "say $& nothing", again: "summon {creature}" },
+    },
+    texts: { name: { max_length: 16 } },
+    steps: [{ command: 'summon {creature} ~ ~ ~ {CustomName:"{name}",Health:{health}f}' }, { command: "{power}" }],
+    cooldown_s: 0,
+  };
+  const { game, actions } = setup({ events: { made }, never_say: ["stinky"] });
+  const make = (choices: Record<string, string>) =>
+    actions["run_event"]!.run({ event: "made", player: "Alex_Test", numbers: { health: 20 }, choices });
+  await make({ creature: "husk", power: "fast", name: "Baron von Cluck" });
+  assert.deepEqual(game.commands.slice(-2), [
+    'summon minecraft:husk ~ ~ ~ {CustomName:"Baron von Cluck",Health:20f}',
+    "effect give Alex_Test minecraft:speed 20",
+  ]);
+  // What is left out is picked at random, from the same list.
+  await make({ name: "Bob", power: "none" });
+  assert.match(game.commands.at(-2)!, /^summon minecraft:(zombie|husk) /);
+  assert.equal(game.commands.at(-1), "say $& nothing");
+  await make({ name: "Bob", power: "again", creature: "husk" });
+  assert.equal(game.commands.at(-1), "summon minecraft:husk");
+  const sent = game.commands.length;
+  await assert.rejects(make({ name: "Bob", creature: "wither" }), refused(/creature can be: zombie, husk/));
+  await assert.rejects(make({ name: "Bob", creature: "constructor" }), refused(/creature can be/));
+  await assert.rejects(make({ name: "Bob", size: "big" }), refused(/no choice called size/));
+  for (const name of ["", 'x",Invulnerable:1b', "a\\", "{player}", "a\nop me", "far too long for this"]) {
+    await assert.rejects(make({ name }), refused(/needs name/));
+  }
+  await assert.rejects(make({ name: "Stinky Bob" }), refused(/./));
+  assert.equal(game.commands.length, sent);
+  assert.match(actions["run_event"]!.description, /creature = zombie \| husk/);
+  assert.throws(() => parseConfig({ ...example, events: { made: { ...made, texts: { health: { max_length: 5 } } } } }), /different names/);
+});
+
 test("a death message keeps the names the owner gave to event creatures", () => {
   const own = namesInEvents(parseConfig(example).events);
   assert.deepEqual(own, ["The Coop Crusher"]);
