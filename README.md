@@ -47,6 +47,15 @@ The containers run as user 1000, and that user must be able to read the two secr
 
 Claude Code asks you to confirm the development channel, because this one is not on its approved list. The first time, it also asks whether to trust the empty folder the session runs in. With Claude Code 2.1.357 the startup notice said "no MCP server configured with that name" for the channel, and events arrived anyway.
 
+## Your own character
+
+The character is not fixed. Two files define it, and neither is code:
+
+- **Name and chat colour** are the `character` key in the config file.
+- **Personality and house rules** are a plain text file. Copy [`examples/persona.md`](examples/persona.md), rewrite it, and pass its path: `examples/play.sh /path/to/my-persona.md`.
+
+The persona only shapes how the character talks and what it chooses to do. What it is able to do is set by the config, and the gateway enforces that whatever the persona says.
+
 ## Configuration
 
 [`examples/config.json`](examples/config.json) shows everything. Unknown keys are an error.
