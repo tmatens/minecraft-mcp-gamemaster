@@ -17,6 +17,8 @@
 | A player gets a false "the owner allows it" written into the notes | Notes cannot widen anything: every limit above applies whatever a note says. Notes are capped at 50 of 300 characters, cleaned like chat, and each change is in the audit log |
 | Somebody floods chat, or joins and leaves over and over, to run up your usage | Events passed to the session are limited per player and in total each minute. The notice about an unlisted player carries no name and is limited to two a minute. Dropped lines stay in the audit log |
 | Claude is talked into sending a player to made-up coordinates | A move only goes to a place in the config or to a death spot that the game reported to the gateway |
+| A player talks Claude into harmful effects, endless night or a storm of sounds | Effects, sounds and particles come only from your lists, with your time limits. Time and weather are off unless you turn them on, and limited per hour. All of it counts against the overall limit |
+| One player is moved to another to be trapped or hurt | Moves are limited per player per hour and the moved player gets 30 seconds of protection. Who asked is a judgement the model makes, so it can be wrong |
 | Claude is talked into scaling an event beyond what you meant | Numbers are whole, inside the range in the config, and an event may run at most 300 commands |
 | Claude reaches your files, shell or other tools | `examples/play.sh` starts a session that has none, and that does not load your personal instruction files or saved notes |
 | The RCON password leaks to the model | Only the gateway reads it, from a file |

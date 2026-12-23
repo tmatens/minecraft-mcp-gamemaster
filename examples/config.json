@@ -8,6 +8,21 @@
     "minecraft:bread": 16,
     "minecraft:golden_apple": 2
   },
+  "effects": {
+    "minecraft:glowing": { "max_seconds": 120 },
+    "minecraft:night_vision": { "max_seconds": 300 },
+    "minecraft:slow_falling": { "max_seconds": 60 },
+    "minecraft:fire_resistance": { "max_seconds": 120 },
+    "minecraft:speed": { "max_seconds": 60, "level": 2 }
+  },
+  "sounds": [
+    "minecraft:ui.toast.challenge_complete",
+    "minecraft:entity.player.levelup",
+    "minecraft:entity.chicken.ambient",
+    "minecraft:block.note_block.bell"
+  ],
+  "particles": ["minecraft:heart", "minecraft:totem_of_undying", "minecraft:snowflake", "minecraft:end_rod"],
+  "world": { "time": true, "weather": true },
   "events": {
     "chicken_party": {
       "description": "Harmless chickens dance around the player for a few seconds. Fewer for a calm moment, more for a celebration.",
@@ -23,6 +38,48 @@
       "cleanup": ["kill @e[tag=gm_party]"],
       "cooldown_s": 300
     },
+    "zombie_drill": {
+      "description": "A practice fight: slow zombies appear near the player and vanish after a minute. Pick fewer for a younger player.",
+      "numbers": { "zombies": { "min": 1, "max": 6 } },
+      "steps": [
+        { "command": "title {player} title {\"text\":\"ZOMBIE DRILL\",\"color\":\"red\"}" },
+        { "command": "effect give {player} minecraft:resistance 60 1 true" },
+        {
+          "command": "execute at {player} run summon minecraft:zombie ~3 ~ ~ {Tags:[\"gm_drill\"],PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",attributes:[{id:\"minecraft:movement_speed\",base:0.15d}]}",
+          "times": "zombies"
+        },
+        { "wait_ms": 10000 },
+        { "wait_ms": 10000 },
+        { "wait_ms": 10000 },
+        { "wait_ms": 10000 },
+        { "wait_ms": 10000 },
+        { "wait_ms": 10000 }
+      ],
+      "cleanup": ["kill @e[tag=gm_drill]"],
+      "cooldown_s": 600
+    },
+    "fireworks": {
+      "description": "Fireworks go up around the player, for a celebration.",
+      "numbers": { "rockets": { "min": 1, "max": 8 } },
+      "steps": [
+        {
+          "command": "execute at {player} run summon minecraft:firework_rocket ~ ~1 ~ {LifeTime:20,FireworksItem:{id:\"minecraft:firework_rocket\",count:1,components:{\"minecraft:fireworks\":{flight_duration:1,explosions:[{shape:\"large_ball\",colors:[I;16711680,16776960]}]}}}}",
+          "times": "rockets"
+        }
+      ],
+      "cooldown_s": 120
+    },
+    "tiny_time": {
+      "description": "The player shrinks to half size for half a minute, then grows back.",
+      "steps": [
+        { "command": "attribute {player} minecraft:scale base set 0.5" },
+        { "wait_ms": 10000 },
+        { "wait_ms": 10000 },
+        { "wait_ms": 10000 }
+      ],
+      "cleanup": ["attribute {player} minecraft:scale base set 1"],
+      "cooldown_s": 600
+    },
     "soft_landing_boots": {
       "description": "A prize for a finished task: boots enchanted with Feather Falling II, and three levels.",
       "steps": [
@@ -37,6 +94,11 @@
     "gifts_per_player_per_hour": 6,
     "heals_per_player_per_hour": 6,
     "moves_per_player_per_hour": 12,
+    "effects_per_player_per_hour": 12,
+    "rescues_per_player_per_hour": 6,
+    "world_changes_per_hour": 6,
+    "lookups_per_hour": 12,
+    "levels_per_gift": 5,
     "heard_per_player_per_minute": 12,
     "heard_per_minute": 40
   }

@@ -51,6 +51,19 @@ export function speechFilter(neverSay: readonly string[]): (text: string) => str
   };
 }
 
+/** What shoo_monsters removes. Animals, villagers and pets are not on it. */
+const MONSTERS = [
+  "#minecraft:undead",
+  "#minecraft:raiders",
+  "minecraft:spider",
+  "minecraft:cave_spider",
+  "minecraft:creeper",
+  "minecraft:slime",
+  "minecraft:magma_cube",
+  "minecraft:blaze",
+  "minecraft:silverfish",
+];
+
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
@@ -85,6 +98,13 @@ export function createActions(
   };
   const requireOnline = async (name: string) => {
     if (!(await online()).includes(name)) throw new ActionError(`${name} is not online`);
+  };
+  /** For commands aimed at everyone. An empty server is not a failure: there was just nobody there. */
+  const toEveryone = async (text: string): Promise<boolean> => {
+    const output = (await rcon.run(text)).trim();
+    if (/^No player was found/.test(output)) return false;
+    if (FAILED.test(output)) throw new ActionError(`the game refused: ${output.slice(0, 200)}`);
+    return true;
   };
   const data = async (name: string, path: string) =>
     (await command(`data get entity ${name} ${path}`)).replace(/^.*?entity data: /s, "");
@@ -131,11 +151,24 @@ export function createActions(
           await command(`tellraw ${to} ${message}`);
           return `said to ${to}`;
         }
-        // An empty server is not a failure: the line was fine, there was just nobody to hear it.
-        const output = (await rcon.run(`tellraw @a ${message}`)).trim();
-        if (/^No player was found/.test(output)) return "nobody is online to hear that";
-        if (FAILED.test(output)) throw new ActionError(`the game refused: ${output.slice(0, 200)}`);
-        return "said to everyone";
+        return (await toEveryone(`tellraw @a ${message}`)) ? "said to everyone" : "nobody is online to hear that";
+      },
+    },
+    show_title: {
+      description:
+        "Show a few words in big letters in the middle of the screen, for an announcement, a countdown or a cheer. " +
+        'Leave out "to" to show it to everyone.',
+      input: z.strictObject({ text: z.string().min(1).max(40), to: player.optional() }),
+      async run({ text, to }: { text: string; to?: string }) {
+        const objection = unspeakable(text);
+        if (objection) throw new ActionError(objection);
+        const title = JSON.stringify({ text: text.replace(/[\p{C}§]/gu, " "), color: config.character.colour });
+        if (to) {
+          await requireOnline(to);
+          await command(`title ${to} title ${title}`);
+          return `shown to ${to}`;
+        }
+        return (await toEveryone(`title @a title ${title}`)) ? "shown to everyone" : "nobody is online to see that";
       },
     },
     list_players: {
@@ -226,7 +259,165 @@ export function createActions(
         return `healing ${name}`;
       },
     },
+    feed: {
+      description: "Fill a hungry player's food bar.",
+      input: z.strictObject({ player }),
+      async run({ player: name }: { player: string }) {
+        await requireOnline(name);
+        limit(`heal:${name}`, config.limits.heals_per_player_per_hour, HOUR, `${name} has had enough healing this hour`);
+        await command(`effect give ${name} minecraft:saturation 1 10 true`);
+        return `fed ${name}`;
+      },
+    },
+    shoo_monsters: {
+      description:
+        "Make the monsters close to a player vanish, with no loot left behind. For a player who keeps dying and cannot get away. " +
+        "Do not wait to be asked when somebody dies again and again in one place.",
+      input: z.strictObject({ player }),
+      async run({ player: name }: { player: string }) {
+        await requireOnline(name);
+        limit(`rescue:${name}`, config.limits.rescues_per_player_per_hour, HOUR, `${name} has been rescued enough this hour`);
+        // Dropped far below the world, so nothing is left to pick up and this is no way to farm loot.
+        for (const type of MONSTERS) {
+          await rcon.run(`execute at ${name} run tp @e[type=${type},distance=..24] ~ -500 ~`);
+        }
+        await command(`effect give ${name} minecraft:resistance 20 4 true`);
+        return `cleared the monsters around ${name}`;
+      },
+    },
+    send_to_player: {
+      description:
+        "Move one player to where another player is standing. Only move the player who asked to be moved, " +
+        "and only to a player who is fine with the visit.",
+      input: z.strictObject({ player, to: player }),
+      async run({ player: name, to }: { player: string; to: string }) {
+        if (name === to) throw new ActionError("that is the same player");
+        const here = await online();
+        for (const each of [name, to]) if (!here.includes(each)) throw new ActionError(`${each} is not online`);
+        limit(`move:${name}`, config.limits.moves_per_player_per_hour, HOUR, `${name} has been moved enough this hour`);
+        await command(`effect give ${name} minecraft:resistance 30 4 true`);
+        await command(`tp ${name} ${to}`);
+        return `moved ${name} to ${to}`;
+      },
+    },
   };
+
+  actions["check_gear"] = {
+    description: "See what a player is wearing and holding, and which pieces are enchanted. Changes nothing.",
+    input: z.strictObject({ player }),
+    async run({ player: name }: { player: string }) {
+      await requireOnline(name);
+      // One small question per slot: the game shortens a long answer, so asking for everything at once loses detail.
+      const piece = async (path: string) => {
+        const id = /"([a-z0-9_.-]+:[a-z0-9_./-]+)"/.exec(await rcon.run(`data get entity ${name} ${path}.id`))?.[1];
+        if (!id) return "nothing";
+        const enchanted = await rcon.run(`data get entity ${name} ${path}.components."minecraft:enchantments"`);
+        return /entity data:/.test(enchanted) ? `${id} (enchanted)` : id;
+      };
+      const gear: Record<string, string> = {};
+      for (const slot of ["head", "chest", "legs", "feet"]) gear[slot] = await piece(`equipment.${slot}`);
+      gear["holding"] = await piece("SelectedItem");
+      return JSON.stringify({ player: name, ...gear });
+    },
+  };
+  actions["locate"] = {
+    description:
+      "Find the nearest structure or biome to a player, to give directions. Biomes look like minecraft:desert. " +
+      "Structures look like minecraft:fortress; villages and some others are groups, written #minecraft:village. " +
+      "It only reports where it is; nobody is moved.",
+    input: z.strictObject({
+      player,
+      kind: z.enum(["structure", "biome"]),
+      what: z.string().regex(/^#?[a-z0-9_.-]{1,32}:[a-z0-9_./-]{1,64}$/),
+    }),
+    async run({ player: name, kind, what }: { player: string; kind: string; what: string }) {
+      await requireOnline(name);
+      limit("lookup", config.limits.lookups_per_hour, HOUR, "enough searching for this hour");
+      const output = (await rcon.run(`execute at ${name} run locate ${kind} ${what}`)).trim();
+      const found = /is at \[(-?\d+), (~|-?\d+), (-?\d+)\] \((\d+) blocks? away\)/.exec(output);
+      if (!found) throw new ActionError(`could not find ${what} near ${name}`);
+      return JSON.stringify({ what, x: Number(found[1]), z: Number(found[3]), blocks_away: Number(found[4]) });
+    },
+  };
+  if (config.limits.levels_per_gift > 0) {
+    actions["give_levels"] = {
+      description: `Give a player experience levels as a prize. At most ${config.limits.levels_per_gift} at a time.`,
+      input: z.strictObject({ player, levels: z.int().min(1).max(100) }),
+      async run({ player: name, levels }: { player: string; levels: number }) {
+        if (levels > config.limits.levels_per_gift) throw new ActionError(`at most ${config.limits.levels_per_gift} levels per gift`);
+        await requireOnline(name);
+        limit(`gift:${name}`, config.limits.gifts_per_player_per_hour, HOUR, `${name} has had enough gifts this hour`);
+        await command(`experience add ${name} ${levels} levels`);
+        return `gave ${name} ${levels} levels`;
+      },
+    };
+  }
+  if (config.sounds.length > 0) {
+    actions["play_sound"] = {
+      description: 'Play an approved sound, for one player or, without "to", for everyone.',
+      input: z.strictObject({ sound: z.enum(config.sounds as [string, ...string[]]), to: player.optional() }),
+      async run({ sound, to }: { sound: string; to?: string }) {
+        if (to) await requireOnline(to);
+        const heard = await toEveryone(`execute as ${to ?? "@a"} at @s run playsound ${sound} master @s ~ ~ ~ 1 1`);
+        return heard ? `played ${sound}` : "nobody is online to hear that";
+      },
+    };
+  }
+  if (config.particles.length > 0) {
+    actions["show_particles"] = {
+      description: "Show a short burst of approved particles around a player.",
+      input: z.strictObject({ particle: z.enum(config.particles as [string, ...string[]]), player }),
+      async run({ particle, player: name }: { particle: string; player: string }) {
+        await requireOnline(name);
+        await command(`execute at ${name} run particle ${particle} ~ ~1 ~ 0.5 0.8 0.5 0.05 40`);
+        return `showed ${particle} around ${name}`;
+      },
+    };
+  }
+
+  const effects = Object.keys(config.effects);
+  if (effects.length > 0) {
+    actions["give_effect"] = {
+      description:
+        "Give a player an approved effect for a while. Longest time in seconds: " +
+        effects.map((effect) => `${effect} ${config.effects[effect]!.max_seconds}`).join(", ") +
+        ".",
+      input: z.strictObject({ player, effect: z.enum(effects as [string, ...string[]]), seconds: z.int().min(1).max(600) }),
+      async run({ player: name, effect, seconds }: { player: string; effect: string; seconds: number }) {
+        const allowed = config.effects[effect]!;
+        if (seconds > allowed.max_seconds) throw new ActionError(`at most ${allowed.max_seconds} seconds of ${effect}`);
+        await requireOnline(name);
+        limit(`effect:${name}`, config.limits.effects_per_player_per_hour, HOUR, `${name} has had enough effects this hour`);
+        await command(`effect give ${name} ${effect} ${seconds} ${allowed.level - 1} true`);
+        return `gave ${name} ${effect} for ${seconds} seconds`;
+      },
+    };
+  }
+
+  const worldChange = () =>
+    limit("world", config.limits.world_changes_per_hour, HOUR, "the world has been changed enough this hour");
+  if (config.world.time) {
+    actions["set_time"] = {
+      description: "Change the time of day for everyone. Ask before you do it if others are playing.",
+      input: z.strictObject({ time: z.enum(["day", "noon", "night", "midnight"]) }),
+      async run({ time }: { time: string }) {
+        worldChange();
+        await command(`time set ${time}`);
+        return `it is now ${time}`;
+      },
+    };
+  }
+  if (config.world.weather) {
+    actions["set_weather"] = {
+      description: "Change the weather for everyone.",
+      input: z.strictObject({ weather: z.enum(["clear", "rain", "thunder"]) }),
+      async run({ weather }: { weather: string }) {
+        worldChange();
+        await command(`weather ${weather}`);
+        return `the weather is now ${weather}`;
+      },
+    };
+  }
 
   const places = Object.keys(config.places);
   if (places.length > 0) {
