@@ -40,11 +40,13 @@ services:
       RCON_HOST: minecraft
       RCON_PASSWORD_FILE: /run/secrets/rcon_password
       MINECRAFT_LOG: /minecraft/logs/latest.log
+      GAMEMASTER_NOTES_FILE: /data/notes.json
     secrets: [gateway_token, rcon_password]
     ports:
       - "127.0.0.1:8765:8765"
     volumes:
       - ./config.json:/config/config.json:ro
+      - gateway-data:/data # the character's notes
       - type: volume
         source: minecraft-data
         target: /minecraft/logs
@@ -65,6 +67,7 @@ networks:
 
 volumes:
   minecraft-data:
+  gateway-data:
 
 secrets:
   rcon_password:

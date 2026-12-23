@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 import { appendFileSync } from "node:fs";
-import { createActions } from "./actions.ts";
+import { createActions, RateLimiter } from "./actions.ts";
 import { loadConfig, readSecret, requireEnv } from "./config.ts";
 import { EventBus, followFile, parseLine } from "./events.ts";
+import { NotesStore } from "./notes.ts";
 import { Rcon } from "./rcon.ts";
 import { createGateway } from "./server.ts";
 
@@ -13,14 +14,20 @@ const rcon = new Rcon({
   password: readSecret(requireEnv("RCON_PASSWORD_FILE")),
 });
 const auditFile = process.env["GAMEMASTER_AUDIT_FILE"];
+// Without a notes file the character has no memory between sessions, and no note actions.
+const notesFile = process.env["GAMEMASTER_NOTES_FILE"];
 const players = new Set(config.players);
 const bus = new EventBus();
+const strangerNotices = new RateLimiter();
 
 const stopFollowing = followFile(
   requireEnv("MINECRAFT_LOG"),
   (line) => {
     const event = parseLine(line, players);
-    if (event) bus.publish(event);
+    if (!event) return;
+    // Anyone can join and leave over and over; that must not turn into a stream of work for the model.
+    if (event.type === "stranger" && !strangerNotices.take("stranger", 2, 60_000)) return;
+    bus.publish(event);
   },
   500,
   (error) => console.error("cannot read the game log:", error.message),
@@ -28,7 +35,7 @@ const stopFollowing = followFile(
 
 const server = createGateway({
   token: readSecret(requireEnv("GAMEMASTER_TOKEN_FILE"), 32),
-  actions: createActions(config, rcon),
+  actions: createActions(config, rcon, undefined, undefined, notesFile ? new NotesStore(notesFile) : undefined),
   bus,
   audit(entry) {
     const line = JSON.stringify(entry);

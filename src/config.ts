@@ -41,6 +41,7 @@ export const configSchema = z.strictObject({
       actions_per_minute: z.int().min(1).max(600).default(30),
       gifts_per_player_per_hour: z.int().min(0).default(6),
       heals_per_player_per_hour: z.int().min(0).default(6),
+      moves_per_player_per_hour: z.int().min(0).default(12),
     })
     .prefault({}),
 });

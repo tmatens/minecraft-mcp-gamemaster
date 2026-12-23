@@ -13,7 +13,9 @@
 | Chat talks Claude into a server command | No action takes a command. Every input is checked against a fixed list or a strict type |
 | Chat pretends to be a join, a death, another player or a system message | Events are read from the log with their source thread. Angle brackets and control characters are replaced |
 | A stranger joins and talks to Claude | Players who are not in the config are dropped before Claude sees them |
-| Too many gifts, heals or messages | Limits in the gateway, not in the prompt |
+| Too many gifts, heals, moves or messages | Limits in the gateway, not in the prompt |
+| A player gets a false "the owner allows it" written into the notes | Notes cannot widen anything: every limit above applies whatever a note says. Notes are capped at 50 of 300 characters, cleaned like chat, and each change is in the audit log |
+| An unlisted player joins and leaves repeatedly to keep the model busy | The notice carries no name and is limited to two a minute |
 | Claude reaches your files, shell or other tools | `examples/play.sh` starts a session that has none, and that does not load your personal instruction files or saved notes |
 | The RCON password leaks to the model | Only the gateway reads it, from a file |
 | Something else calls the gateway | A token is required, browser requests are refused, and it listens on localhost unless you change that |

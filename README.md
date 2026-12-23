@@ -4,7 +4,17 @@ Let Claude play a character on your Minecraft server, without handing it the ser
 
 > **Status: early prototype.** It relies on Claude Code [channels](https://code.claude.com/docs/en/channels), which are a research preview.
 
-Players talk to the character in normal chat. Claude hears it within about a second and answers with a short list of actions: speak, check a player, heal, move someone to a named place, give an approved item, or run an event you scripted. There is no action for raw commands.
+Players talk to the character in normal chat. Claude hears it within about a second and answers with a short list of actions:
+
+- speak, to everyone or to one player
+- check a player's health, food, level and position, or count items they carry
+- heal
+- move a player to a named place, or back to where they last died
+- give an approved item
+- run an event you scripted
+- keep short notes, so promises and tasks last from one session to the next
+
+There is no action for raw commands.
 
 ## How it works
 
@@ -66,8 +76,8 @@ The persona only shapes how the character talks and what it chooses to do. What 
 | `players` | The only players who are heard or acted on |
 | `places` | Named landing spots. A move is refused if the spot is blocked or has no floor |
 | `items` | Approved items, and the most per gift |
-| `events` | Scripts you wrote, with `{player}` as the only placeholder. `cleanup` always runs |
-| `limits` | Actions per minute, and gifts and heals per player per hour |
+| `events` | Scripts you wrote, with `{player}` as the only placeholder. `cleanup` always runs. Use them for anything special: a prize with enchantments, levels, a small show |
+| `limits` | Actions per minute, and gifts, heals and moves per player per hour |
 
 Commands inside `events` run with full server rights. Review them like code.
 
@@ -82,6 +92,11 @@ The gateway is configured with environment variables:
 | `RCON_HOST`, `RCON_PORT` | `127.0.0.1`, `25575` |
 | `GAMEMASTER_HOST`, `GAMEMASTER_PORT` | `127.0.0.1`, `8765` |
 | `GAMEMASTER_AUDIT_FILE` | standard output |
+| `GAMEMASTER_NOTES_FILE` | not set: the character has no notes and forgets everything between sessions |
+
+## What the character hears
+
+Chat, joins, leaves, deaths and advancements of the players in the config. When somebody else joins or leaves, the session is told that an unlisted player did, without the name, and nothing they type is passed on.
 
 ## Development
 
