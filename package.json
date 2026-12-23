@@ -10,7 +10,8 @@
   },
   "bin": {
     "gamemaster-gateway": "dist/gateway.js",
-    "gamemaster-channel": "dist/channel.js"
+    "gamemaster-channel": "dist/channel.js",
+    "gamemaster-transcript": "dist/transcript.js"
   },
   "files": [
     "dist"

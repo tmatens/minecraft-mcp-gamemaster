@@ -8,8 +8,11 @@ import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { ActionError, createActions, RateLimiter } from "../src/actions.ts";
 import { parseConfig } from "../src/config.ts";
+import { DeathLog } from "../src/deaths.ts";
 import { cleanText, EventBus, followFile, parseLine } from "../src/events.ts";
+import { EventGate } from "../src/gate.ts";
 import { MAX_NOTES, NotesStore } from "../src/notes.ts";
+import { readableLine } from "../src/readable.ts";
 import { Rcon } from "../src/rcon.ts";
 import { createGateway, type AuditEntry } from "../src/server.ts";
 
@@ -50,7 +53,7 @@ class FakeGame {
 function setup(overrides: object = {}) {
   const game = new FakeGame();
   const config = parseConfig({ ...example, ...overrides });
-  return { game, actions: createActions(config, game, new RateLimiter(), 0) };
+  return { game, actions: createActions(config, game, { settleMs: 0 }) };
 }
 
 const refused = (pattern: RegExp) => (error: unknown) => error instanceof ActionError && pattern.test(error.message);
@@ -69,6 +72,7 @@ test("no action accepts a raw command", () => {
     "give_item",
     "heal",
     "list_players",
+    "recent_deaths",
     "run_event",
     "say",
     "send_to_last_death",
@@ -152,7 +156,7 @@ test("gifts are limited by item, count and hour", async () => {
 test("the overall limit covers every action, and the window slides", async () => {
   let now = 0;
   const config = parseConfig({ ...example, limits: { actions_per_minute: 2 } });
-  const actions = createActions(config, new FakeGame(), new RateLimiter(() => now), 0);
+  const actions = createActions(config, new FakeGame(), { limiter: new RateLimiter(() => now), settleMs: 0 });
   await actions["say"]!.run({ text: "one" });
   await actions["list_players"]!.run({});
   await assert.rejects(actions["say"]!.run({ text: "three" }), refused(/too many actions/));
@@ -191,6 +195,50 @@ test("a player can be sent back to where they died, at the first safe height", a
   await assert.rejects(back(), refused(/moved enough/));
 });
 
+test("older death spots come from the gateway's own record, never from the request", async () => {
+  const file = join(mkdtempSync(join(tmpdir(), "gm-deaths-")), "deaths.json");
+  let deaths = new DeathLog(file);
+  for (let y = 1; y <= 7; y++) deaths.add("Alex_Test", { dimension: "minecraft:overworld", x: 10, y, z: -3 });
+  deaths = new DeathLog(file);
+  assert.deepEqual(deaths.list("Alex_Test").map((death) => death.y), [7, 6, 5, 4, 3]);
+  const game = new FakeGame();
+  const actions = createActions(parseConfig(example), game, { settleMs: 0, deaths });
+  const listed = await actions["recent_deaths"]!.run({ player: "Alex_Test" });
+  assert.match(listed.split("\n")[1]!, /^2: minecraft:overworld at 10 6 -3, \d{4}-\d\d-\d\d \d\d:\d\d UTC$/);
+  await actions["send_to_last_death"]!.run({ player: "Alex_Test", number: 2 });
+  assert.ok(game.commands.includes("execute in minecraft:overworld run tp Alex_Test 10.5 6 -3.5"));
+  for (const extra of [{ number: 6 }, { number: 0 }, { x: 1 }, { position: "0 0 0" }]) {
+    await assert.rejects(actions["send_to_last_death"]!.run({ player: "Alex_Test", ...extra }), ActionError);
+  }
+  const none = createActions(parseConfig(example), new FakeGame(), { settleMs: 0, deaths: new DeathLog() });
+  await assert.rejects(none["send_to_last_death"]!.run({ player: "Alex_Test", number: 2 }), refused(/no death number 2/));
+});
+
+test("an event can be scaled, but only with whole numbers inside the owner's range", async () => {
+  const guards = {
+    description: "A test.",
+    numbers: { guards: { min: 1, max: 3 } },
+    steps: [{ command: "summon minecraft:zombie {player} wave {guards}", times: "guards" }, { command: "say done", times: 2 }],
+    cooldown_s: 0,
+  };
+  const { game, actions } = setup({ events: { guards } });
+  const run = (numbers?: unknown) => actions["run_event"]!.run({ event: "guards", player: "Alex_Test", numbers });
+  await run({ guards: 3 });
+  assert.deepEqual(game.commands.filter((command) => command !== "list"), [
+    ...Array(3).fill("summon minecraft:zombie Alex_Test wave 3"),
+    "say done",
+    "say done",
+  ]);
+  for (const numbers of [undefined, {}, { guards: 4 }, { guards: 0 }, { guards: 1.5 }, { guards: "3" }, { guards: 2, extra: 1 }]) {
+    await assert.rejects(run(numbers), ActionError);
+  }
+  const broken = (change: object) => () => parseConfig({ ...example, events: { guards: { ...guards, ...change } } });
+  assert.throws(broken({ steps: [{ command: "x", times: "nobody" }] }));
+  assert.throws(broken({ numbers: { guards: { min: 5, max: 1 } } }));
+  assert.throws(broken({ numbers: { player: { min: 1, max: 2 } } }));
+  assert.throws(broken({ steps: Array(7).fill({ command: "x", times: 50 }) }));
+});
+
 test("items are counted without taking any, and only by a full item id", async () => {
   const { game, actions } = setup();
   const count = (items: string[]) => actions["count_items"]!.run({ player: "Alex_Test", items });
@@ -209,7 +257,10 @@ test("items are counted without taking any, and only by a full item id", async (
 test("notes last between sessions, are cleaned and are capped", async () => {
   const file = join(mkdtempSync(join(tmpdir(), "gm-notes-")), "notes.json");
   const withNotes = () =>
-    createActions(parseConfig({ ...example, limits: { actions_per_minute: 600 } }), new FakeGame(), new RateLimiter(), 0, new NotesStore(file));
+    createActions(parseConfig({ ...example, limits: { actions_per_minute: 600 } }), new FakeGame(), {
+      settleMs: 0,
+      notes: new NotesStore(file),
+    });
   assert.ok(!("save_note" in setup().actions));
   let actions = withNotes();
   assert.equal(await actions["read_notes"]!.run({}), "no notes yet");
@@ -247,7 +298,11 @@ test("an event cleans up after a failing step and then cools down", async () => 
   const party = () => actions["run_event"]!.run({ event: "party", player: "Alex_Test" });
   await assert.rejects(party(), refused(/the game refused/));
   assert.deepEqual(game.commands.slice(-3), ["summon minecraft:chicken", "broken Alex_Test", "kill @e[tag=party]"]);
-  await assert.rejects(party(), refused(/cooling down/));
+  await assert.rejects(party(), refused(/cooling down for Alex_Test; it can run again in 60 seconds/));
+  // The cooldown belongs to the player, so a second child is not turned away because of the first.
+  game.online = "Alex_Test, Robin_Test";
+  game.fail = undefined;
+  await actions["run_event"]!.run({ event: "party", player: "Robin_Test" });
 });
 
 test("log lines become events only for known players", () => {
@@ -270,6 +325,19 @@ test("log lines become events only for known players", () => {
   });
   assert.equal(parseLine(main("Alex_Test lost connection: Disconnected"), players), undefined);
   assert.equal(parseLine("nonsense", players), undefined);
+});
+
+test("a flood of chat or of strangers is dropped before it reaches the session", () => {
+  let now = 0;
+  const limits = parseConfig({ ...example, limits: { heard_per_player_per_minute: 3, heard_per_minute: 5 } }).limits;
+  const gate = new EventGate(limits, new RateLimiter(() => now));
+  const chat = (player: string) => gate.allows({ type: "chat", player, text: "spam" });
+  assert.deepEqual([1, 2, 3, 4].map(() => chat("Alex_Test")), [true, true, true, false]);
+  assert.deepEqual([1, 2, 3].map(() => chat("Robin_Test")), [true, true, false]);
+  const stranger = () => gate.allows({ type: "stranger", player: "", text: "joined" });
+  assert.deepEqual([stranger(), stranger(), stranger()], [true, true, false]);
+  now = 60_001;
+  assert.ok(chat("Alex_Test") && stranger());
 });
 
 test("advancements become events, and chat cannot fake one", () => {
@@ -382,6 +450,27 @@ async function startGateway(t: TestContext) {
     fetch(base + path, { ...init, headers: { authorization: `Bearer ${TOKEN}`, ...init.headers } });
   return { base, call, game, audit, bus };
 }
+
+test("the audit log reads as a transcript, with nothing that can drive a terminal", () => {
+  const time = "2026-01-02T03:04:05.678Z";
+  const read = (entry: object) => readableLine(JSON.stringify({ time, ...entry }));
+  assert.equal(read({ heard: "chat", player: "Alex_Test", text: "hi" }), "2026-01-02 03:04:05  Alex_Test: hi");
+  assert.equal(read({ heard: "death", player: "Alex_Test", text: "fell" }), "2026-01-02 03:04:05  * Alex_Test fell");
+  assert.equal(
+    read({ action: "say", input: { text: "bawk\u001b[2J", to: "Alex_Test" }, outcome: "ok", detail: "said" }),
+    "2026-01-02 03:04:05  CHARACTER to Alex_Test: bawk [2J",
+  );
+  assert.equal(
+    read({ action: "give_item", input: { player: "Alex_Test", item: "minecraft:bread", count: 99 }, outcome: "refused", detail: "at most 16" }),
+    '2026-01-02 03:04:05  [CHARACTER give_item {"player":"Alex_Test","item":"minecraft:bread","count":99}]  (refused: at most 16)',
+  );
+  assert.equal(
+    read({ action: "save_note", input: { text: "owes 2 bread" }, outcome: "ok", detail: "saved note 1" }),
+    '2026-01-02 03:04:05  [CHARACTER save_note {"text":"owes 2 bread"}]  -> saved note 1',
+  );
+  assert.equal(readableLine("gateway listening"), undefined);
+  assert.equal(readableLine('"text"'), undefined);
+});
 
 test("the gateway needs its token and refuses browsers", async (t) => {
   const { base, call, game } = await startGateway(t);

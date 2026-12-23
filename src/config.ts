@@ -13,17 +13,52 @@ const command = z
 
 const place = z.strictObject({ dimension: resource, x: z.int(), y: z.int(), z: z.int() });
 
-const event = z.strictObject({
-  description: z.string().min(1).max(200),
-  /** Commands may use {player}, which is always one configured player name. */
-  steps: z
-    .array(z.union([z.strictObject({ command }), z.strictObject({ wait_ms: z.int().min(0).max(10_000) })]))
-    .min(1)
-    .max(100),
+const MAX_EVENT_COMMANDS = 300;
+
+const event = z
+  .strictObject({
+    description: z.string().min(1).max(200),
+    /**
+     * Whole numbers the character may choose, each inside the range given here, so one event can be
+     * made easier or harder. A command uses one as {name}.
+     */
+    numbers: z.record(id, z.strictObject({ min: z.int().min(0).max(1000), max: z.int().min(0).max(1000) })).default({}),
+    /**
+     * Commands may use {player}, which is always one configured player name, and the numbers above.
+     * "times" repeats a command: a fixed count, or the name of a number.
+     */
+    steps: z
+      .array(
+        z.union([
+          z.strictObject({ command, times: z.union([z.int().min(1).max(50), id]).default(1) }),
+          z.strictObject({ wait_ms: z.int().min(0).max(10_000) }),
+        ]),
+      )
+      .min(1)
+      .max(100),
   /** Always runs, also when a step fails. */
   cleanup: z.array(command).max(20).default([]),
-  cooldown_s: z.int().min(0).default(60),
-});
+    cooldown_s: z.int().min(0).default(60),
+  })
+  .superRefine((value, context) => {
+    if (Object.keys(value.numbers).length > 4) context.addIssue({ code: "custom", message: "at most 4 numbers" });
+    let commands = 0;
+    for (const [name, range] of Object.entries(value.numbers)) {
+      if (name === "player") context.addIssue({ code: "custom", message: '"player" is taken' });
+      if (range.min > range.max) context.addIssue({ code: "custom", message: `${name}: min is above max` });
+    }
+    for (const step of value.steps) {
+      if (!("command" in step)) continue;
+      const range = typeof step.times === "string" ? value.numbers[step.times] : undefined;
+      if (typeof step.times === "string" && !range) {
+        context.addIssue({ code: "custom", message: `times: there is no number called ${step.times}` });
+      }
+      commands += typeof step.times === "number" ? step.times : (range?.max ?? 0);
+    }
+    if (commands > MAX_EVENT_COMMANDS) {
+      context.addIssue({ code: "custom", message: `an event may run at most ${MAX_EVENT_COMMANDS} commands` });
+    }
+  });
 
 export const configSchema = z.strictObject({
   character: z.strictObject({
@@ -44,6 +79,9 @@ export const configSchema = z.strictObject({
       gifts_per_player_per_hour: z.int().min(0).default(6),
       heals_per_player_per_hour: z.int().min(0).default(6),
       moves_per_player_per_hour: z.int().min(0).default(12),
+      /** Events passed to the session. More than this is dropped before the model sees it. */
+      heard_per_player_per_minute: z.int().min(1).max(600).default(12),
+      heard_per_minute: z.int().min(1).max(600).default(40),
     })
     .prefault({}),
 });

@@ -1,8 +1,11 @@
 #!/usr/bin/env node
 import { appendFileSync } from "node:fs";
-import { createActions, RateLimiter } from "./actions.ts";
+import { createActions } from "./actions.ts";
+import { join } from "node:path";
 import { loadConfig, readSecret, requireEnv } from "./config.ts";
+import { DeathLog, parseDeathLocation } from "./deaths.ts";
 import { EventBus, followFile, parseLine } from "./events.ts";
+import { EventGate } from "./gate.ts";
 import { NotesStore } from "./notes.ts";
 import { Rcon } from "./rcon.ts";
 import { createGateway, type AuditEntry, type HeardEntry } from "./server.ts";
@@ -14,8 +17,10 @@ const rcon = new Rcon({
   password: readSecret(requireEnv("RCON_PASSWORD_FILE")),
 });
 const auditFile = process.env["GAMEMASTER_AUDIT_FILE"];
-// Without a notes file the character has no memory between sessions, and no note actions.
-const notesFile = process.env["GAMEMASTER_NOTES_FILE"];
+// Without a data folder the character has no notes, and death spots are forgotten when the gateway restarts.
+const dataDir = process.env["GAMEMASTER_DATA_DIR"];
+const notes = dataDir ? new NotesStore(join(dataDir, "notes.json")) : undefined;
+const deaths = new DeathLog(dataDir ? join(dataDir, "deaths.json") : undefined);
 const players = new Set(config.players);
 const bus = new EventBus();
 const record = (entry: AuditEntry | HeardEntry) => {
@@ -23,16 +28,26 @@ const record = (entry: AuditEntry | HeardEntry) => {
   if (auditFile) appendFileSync(auditFile, `${line}\n`, { mode: 0o600 });
   else console.log(line);
 };
-const strangerNotices = new RateLimiter();
+const gate = new EventGate(config.limits);
 
 const stopFollowing = followFile(
   requireEnv("MINECRAFT_LOG"),
   (line) => {
     const event = parseLine(line, players);
     if (!event) return;
-    // Anyone can join and leave over and over; that must not turn into a stream of work for the model.
-    if (event.type === "stranger" && !strangerNotices.take("stranger", 2, 60_000)) return;
-    record({ time: new Date().toISOString(), heard: event.type, player: event.player, text: event.text });
+    if (event.type === "death") {
+      // Ask the game where, right away: it only remembers the latest death.
+      rcon
+        .run(`data get entity ${event.player} LastDeathLocation`)
+        .then((answer) => {
+          const where = parseDeathLocation(answer);
+          if (where) deaths.add(event.player, where);
+        })
+        .catch((error: Error) => console.error("cannot record a death:", error.message));
+    }
+    const heard = { time: new Date().toISOString(), heard: event.type, player: event.player, text: event.text };
+    if (!gate.allows(event)) return record({ ...heard, dropped: true });
+    record(heard);
     bus.publish(event);
   },
   500,
@@ -41,7 +56,7 @@ const stopFollowing = followFile(
 
 const server = createGateway({
   token: readSecret(requireEnv("GAMEMASTER_TOKEN_FILE"), 32),
-  actions: createActions(config, rcon, undefined, undefined, notesFile ? new NotesStore(notesFile) : undefined),
+  actions: createActions(config, rcon, { notes, deaths }),
   bus,
   audit: record,
 });
