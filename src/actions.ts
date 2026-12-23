@@ -560,10 +560,19 @@ export function createActions(
         const debt = { id: `${Date.now()}-${eventName}-${name}`, player: name, event: eventName, commands: event.cleanup.map(fill) };
         if (debt.commands.length > 0) owed?.add(debt);
         let cleaned = false;
+        const checks = new Map<string, number>();
         try {
           for (const step of event.steps) {
             if ("wait_ms" in step) {
               await sleep(step.wait_ms);
+              continue;
+            }
+            if ("check" in step) {
+              // Only a count leaves here: the game's answer can hold names that anybody chose.
+              const answer = /^Test passed(?:[.,] count: (\d+))?/i.exec(await rcon.run(fill(step.check)));
+              const count = answer ? Number(answer[1] ?? 1) : 0;
+              checks.set(step.as, count);
+              if (step.end_event_if === (count === 0 ? "none" : "some")) break;
               continue;
             }
             const times = typeof step.times === "number" ? step.times : numbers[step.times]!;
@@ -577,8 +586,11 @@ export function createActions(
             eventPlayer = undefined;
           }
         }
-        if (!cleaned) return `ran ${eventName} for ${name}, but the cleanup could not finish; it will be done when ${name} is next online`;
-        return `ran ${eventName} for ${name}`;
+        const seen = [...checks].map(([as, count]) => `; ${as}: ${count}`).join("");
+        if (!cleaned) {
+          return `ran ${eventName} for ${name}${seen}, but the cleanup could not finish; it will be done when ${name} is next online`;
+        }
+        return `ran ${eventName} for ${name}${seen}`;
       },
     };
   }
