@@ -94,6 +94,28 @@ test("speaking to an empty server is not a failure", async () => {
   assert.equal(await actions["say"]!.run({ text: "hello?" }), "nobody is online to hear that");
 });
 
+test("the character cannot post links, addresses or words the owner ruled out", async () => {
+  const { game, actions } = setup({ never_say: ["stupid", "shut up", "c++"] });
+  const say = (text: string) => actions["say"]!.run({ text });
+  for (const text of [
+    "join us at https://example.com/x",
+    "look up www.example.org",
+    "my server is play.example.gg",
+    "write to pip@example.com",
+    "that was STUPID",
+    "oh shut  up".replace("  ", " "),
+    "I like c++ best",
+  ]) {
+    await assert.rejects(say(text), ActionError);
+  }
+  assert.equal(game.commands.length, 0);
+  // Ordinary lines pass, including coordinates, decimals, pauses and words that only contain a ruled-out one.
+  for (const text of ["Go to 300 80 -599. Bawk!", "Wait... what? Only 1.5 hearts left", "Stupidity is not a word I use", "e.g. bread"]) {
+    await say(text);
+  }
+  assert.equal(game.commands.length, 4);
+});
+
 test("players outside the config, selectors and offline players are refused", async () => {
   const { game, actions } = setup();
   for (const player of ["Stranger", "@a", "Alex_Test run op", ""]) {

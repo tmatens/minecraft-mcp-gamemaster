@@ -19,16 +19,26 @@
 | Claude reaches your files, shell or other tools | `examples/play.sh` starts a session that has none, and that does not load your personal instruction files or saved notes |
 | The RCON password leaks to the model | Only the gateway reads it, from a file |
 | Something else calls the gateway | A token is required, browser requests are refused, and it listens on localhost unless you change that |
-| You need to know what happened | Each action request that passes the token check is written to the audit log, including refusals |
+| You need to know what happened | The audit log holds every line passed to the session and every action request that passes the token check, including refusals |
+| The character posts a link, an email address or a word you ruled out | `say` refuses the line in the gateway |
 
 ## What it does not protect against
 
 - **Impersonation.** On a server without account checks, anyone who can reach it can join as a configured player. Limit who can reach the game port, or turn on account checks.
-- **What Claude says.** The character can still say something wrong or unkind. Supervise it when children are playing.
+- **What Claude says.** The character can still say something wrong or unkind. The filter on links and listed words is narrow and does not judge meaning.
 - **What the session knows about you.** Claude Code tells every session the account's email address, the home folder path and the operating system version. Nothing in the gateway stops the character from repeating them in chat. Run the session as a separate operating system user, with its own Claude account, if that matters to you.
 - **Your own events.** Their commands run with full server rights.
 - **The network.** The gateway speaks plain HTTP. If the channel runs on another machine, use an SSH tunnel or a TLS proxy.
-- **Privacy.** Chat from configured players is sent to Claude, and the audit log keeps what the character said and did. Tell your players.
+- **Privacy.** Chat from configured players is sent to Claude, and the audit log keeps what they typed and what the character said and did. Tell your players, and treat the log as private.
+
+## When children play
+
+Adult supervision is required. This is the position the design takes, not a formality.
+
+- An adult starts the session, stays within reach of it, and can stop it at any moment. Stopping the session silences the character.
+- The session is told that children may be playing. It is asked to tell the adult at once when a player seems upset, mentions being hurt, bullied or unsafe, or shares personal details, and not to ask for more. This is guidance to the model, so it can fail.
+- The audit log is a full transcript. Read it after a session you did not watch closely.
+- Nothing here limits how long or when anyone plays. That stays with the adult.
 
 ## Reporting a problem
 

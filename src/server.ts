@@ -15,6 +15,9 @@ export type AuditEntry = {
   detail: string;
 };
 
+/** A line the gateway passed on to the session, so the log holds both sides of the conversation. */
+export type HeardEntry = { time: string; heard: GameEvent["type"]; player: string; text: string };
+
 const digest = (text: string) => createHash("sha256").update(text).digest();
 
 async function readJson(request: IncomingMessage): Promise<unknown> {

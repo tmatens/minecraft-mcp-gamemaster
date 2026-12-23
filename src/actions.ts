@@ -30,6 +30,20 @@ export class RateLimiter {
   }
 }
 
+const LINK =
+  /https?:\/\/|\bwww\.|[\p{L}\p{N}-]{2,}\.(?:com|net|org|gg|io|tv|xyz|app|dev|info|link)\b|[^\s@]+@[^\s@]+\.[\p{L}]{2,}/iu;
+
+/** Builds the check on what the character may say. A refusal names no word, so it teaches nothing. */
+export function speechFilter(neverSay: readonly string[]): (text: string) => string | undefined {
+  const escaped = neverSay.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const banned = escaped.length > 0 ? new RegExp(`(?<![\\p{L}\\p{N}])(?:${escaped.join("|")})(?![\\p{L}\\p{N}])`, "iu") : undefined;
+  return (text) => {
+    if (LINK.test(text)) return "the character does not post links or addresses; say it without one";
+    if (banned?.test(text)) return "that line uses a word the owner does not allow; say it another way";
+    return undefined;
+  };
+}
+
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
@@ -48,6 +62,7 @@ export function createActions(
   notes?: NotesStore,
 ): Record<string, Action> {
   const player = z.enum(config.players as [string, ...string[]]);
+  const unspeakable = speechFilter(config.never_say);
   let eventRunning = false;
 
   const command = async (text: string): Promise<string> => {
@@ -99,6 +114,8 @@ export function createActions(
       description: `Speak in game chat as ${config.character.name}. Leave out "to" to speak to everyone.`,
       input: z.strictObject({ text: z.string().min(1).max(300), to: player.optional() }),
       async run({ text, to }: { text: string; to?: string }) {
+        const objection = unspeakable(text);
+        if (objection) throw new ActionError(objection);
         const message = JSON.stringify([
           { text: `<${config.character.name}> `, color: config.character.colour },
           { text: text.replace(/[\p{C}§]/gu, " "), color: "white" },

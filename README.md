@@ -4,6 +4,8 @@ Let Claude play a character on your Minecraft server, without handing it the ser
 
 > **Status: early prototype.** It relies on Claude Code [channels](https://code.claude.com/docs/en/channels), which are a research preview.
 
+> **Adult supervision required.** If children play, an adult should run the session and keep an eye on it. The limits here stop the character from doing harm in the game. They do not make an AI a safe unsupervised companion for a child. See [SECURITY.md](SECURITY.md#when-children-play).
+
 Players talk to the character in normal chat. Claude hears it within about a second and answers with a short list of actions:
 
 - speak, to everyone or to one player
@@ -77,6 +79,7 @@ The persona only shapes how the character talks and what it chooses to do. What 
 | `places` | Named landing spots. A move is refused if the spot is blocked or has no floor |
 | `items` | Approved items, and the most per gift |
 | `events` | Scripts you wrote, with `{player}` as the only placeholder. `cleanup` always runs. Use them for anything special: a prize with enchantments, levels, a small show |
+| `never_say` | Words or phrases the character must not say. Links and email addresses are always refused |
 | `limits` | Actions per minute, and gifts, heals and moves per player per hour |
 
 Commands inside `events` run with full server rights. Review them like code.
@@ -91,7 +94,7 @@ The gateway is configured with environment variables:
 | `MINECRAFT_LOG` | required, path to `latest.log` |
 | `RCON_HOST`, `RCON_PORT` | `127.0.0.1`, `25575` |
 | `GAMEMASTER_HOST`, `GAMEMASTER_PORT` | `127.0.0.1`, `8765` |
-| `GAMEMASTER_AUDIT_FILE` | standard output |
+| `GAMEMASTER_AUDIT_FILE` | standard output. One line for everything the session heard and for every action, so it reads as a transcript |
 | `GAMEMASTER_NOTES_FILE` | not set: the character has no notes and forgets everything between sessions |
 
 ## What the character hears
