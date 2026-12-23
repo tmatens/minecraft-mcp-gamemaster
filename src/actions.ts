@@ -4,6 +4,7 @@ import type { Config } from "./config.ts";
 import { parseDeathLocation, type DeathLog } from "./deaths.ts";
 import { cleanText } from "./events.ts";
 import { MAX_NOTE_LENGTH, MAX_NOTES, type NotesStore } from "./notes.ts";
+import type { Owed, OwedCleanups } from "./owed.ts";
 import { MAX_REMINDERS, type Reminders } from "./reminders.ts";
 import type { CommandRunner } from "./rcon.ts";
 
@@ -38,31 +39,60 @@ export class RateLimiter {
   }
 }
 
+// Anything shaped like name.tld, an address with a port, or an email. Wide on purpose: a refused
+// line costs the character one rephrase, a posted link is seen by a child.
 const LINK =
-  /https?:\/\/|\bwww\.|[\p{L}\p{N}-]{2,}\.(?:com|net|org|gg|io|tv|xyz|app|dev|info|link)\b|[^\s@]+@[^\s@]+\.[\p{L}]{2,}/iu;
+  /https?:\/\/|\bwww\.|[\p{L}\p{N}-]{2,}\.\p{L}{2,}(?![\p{L}.])|\b\d{1,3}(?:\.\d{1,3}){3}\b|[^\s@]+@[^\s@]+\.\p{L}{2,}/iu;
 
 /** Builds the check on what the character may say. A refusal names no word, so it teaches nothing. */
 export function speechFilter(neverSay: readonly string[]): (text: string) => string | undefined {
   const escaped = neverSay.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const banned = escaped.length > 0 ? new RegExp(`(?<![\\p{L}\\p{N}])(?:${escaped.join("|")})(?![\\p{L}\\p{N}])`, "iu") : undefined;
   return (text) => {
-    if (LINK.test(text)) return "the character does not post links or addresses; say it without one";
-    if (banned?.test(text)) return "that line uses a word the owner does not allow; say it another way";
+    // Checked both as it will be shown and with invisible characters taken out, so neither form slips a word through.
+    for (const form of [spoken(text), text.replace(/[\p{C}\u2028\u2029]/gu, "")]) {
+      if (LINK.test(form)) return "the character does not post links or addresses; say it without one";
+      if (banned?.test(form)) return "that line uses a word the owner does not allow; say it another way";
+    }
     return undefined;
   };
 }
 
-/** What shoo_monsters removes. Animals, villagers and pets are not on it. */
+/**
+ * What the character says, as it is put on screen: no control characters or formatting codes, no
+ * angle brackets and no runs of spaces, so a line cannot be made to look like another player's chat.
+ */
+export function spoken(text: string): string {
+  return text
+    .replace(/[\p{C}\u2028\u2029§]/gu, " ")
+    .replaceAll("<", "‹")
+    .replaceAll(">", "›")
+    .replace(/[\p{Z}\s]+/gu, " ")
+    .trim();
+}
+
+/**
+ * What shoo_monsters removes: named types only, never a group, so no horse, villager or pet is
+ * caught. A mob that somebody gave a name tag is kept too.
+ */
 const MONSTERS = [
-  "#minecraft:undead",
-  "#minecraft:raiders",
-  "minecraft:spider",
-  "minecraft:cave_spider",
-  "minecraft:creeper",
-  "minecraft:slime",
-  "minecraft:magma_cube",
-  "minecraft:blaze",
-  "minecraft:silverfish",
+  "zombie",
+  "husk",
+  "drowned",
+  "skeleton",
+  "stray",
+  "bogged",
+  "spider",
+  "cave_spider",
+  "creeper",
+  "witch",
+  "phantom",
+  "slime",
+  "magma_cube",
+  "blaze",
+  "silverfish",
+  "pillager",
+  "vindicator",
 ];
 
 const MINUTE = 60_000;
@@ -74,16 +104,46 @@ export type Action = {
   run(input: any): Promise<string>;
 };
 
+/**
+ * Runs a cleanup: every command, also after one fails. It only counts as done when each command got
+ * an answer while the player was online; otherwise it stays owed. Returns whether it is done.
+ */
+export async function settle(rcon: CommandRunner, debt: Owed, owed?: OwedCleanups): Promise<boolean> {
+  if (debt.commands.length === 0) return true;
+  let done = true;
+  const here = await rcon.run("list").catch(() => "");
+  if (!new RegExp(`[:,] ?${debt.player}(?:,|$)`).test(here.trim())) done = false;
+  for (const text of debt.commands) {
+    await rcon.run(text).catch(() => {
+      done = false;
+    });
+  }
+  if (done) owed?.remove(debt.id);
+  return done;
+}
+
 /** Every action that exists. There is no way to send a raw command. */
 export function createActions(
   config: Config,
   rcon: CommandRunner,
-  options: { limiter?: RateLimiter; settleMs?: number; notes?: NotesStore; deaths?: DeathLog; reminders?: Reminders } = {},
+  options: {
+    limiter?: RateLimiter;
+    settleMs?: number;
+    notes?: NotesStore;
+    deaths?: DeathLog;
+    reminders?: Reminders;
+    owed?: OwedCleanups;
+  } = {},
 ): Record<string, Action> {
-  const { limiter = new RateLimiter(), settleMs = 1000, notes, deaths, reminders } = options;
+  const { limiter = new RateLimiter(), settleMs = 1000, notes, deaths, reminders, owed } = options;
   const player = z.enum(config.players as [string, ...string[]]);
   const unspeakable = speechFilter(config.never_say);
   let eventRunning = false;
+  let eventPlayer: string | undefined;
+  // A player who is moved away half-way leaves the event's creatures behind in chunks nobody has loaded.
+  const notMidEvent = (name: string) => {
+    if (eventRunning && eventPlayer === name) throw new ActionError(`${name} is in the middle of an event; wait until it ends`);
+  };
 
   const command = async (text: string): Promise<string> => {
     const output = (await rcon.run(text)).trim();
@@ -114,9 +174,12 @@ export function createActions(
   const land = async (name: string, spot: Config["places"][string], label: string, heights: number[] = [0]) => {
     const { dimension, x, y, z: depth } = spot;
     const inDimension = `execute in ${dimension}`;
+    notMidEvent(name);
     limit(`move:${name}`, config.limits.moves_per_player_per_hour, HOUR, `${name} has been moved enough this hour`);
-    const forced = /^Marked/.test(await command(`${inDimension} run forceload add ${x} ${depth}`));
+    // If the answer never comes, the server may still have loaded the chunk, so it is released all the same.
+    let forced = true;
     try {
+      forced = /^Marked/.test(await command(`${inDimension} run forceload add ${x} ${depth}`));
       await sleep(settleMs);
       for (const up of heights) {
         const feet = y + up;
@@ -132,7 +195,11 @@ export function createActions(
       }
       throw new ActionError(`${label} is not safe to land on right now`);
     } finally {
-      if (forced) await rcon.run(`${inDimension} run forceload remove ${x} ${depth}`);
+      if (forced) {
+        // Tried twice, and a failure here does not turn a move that worked into an error.
+        const release = `${inDimension} run forceload remove ${x} ${depth}`;
+        await rcon.run(release).catch(() => rcon.run(release).catch(() => console.error(`could not release chunk ${x} ${depth}`)));
+      }
     }
   };
 
@@ -145,7 +212,7 @@ export function createActions(
         if (objection) throw new ActionError(objection);
         const message = JSON.stringify([
           { text: `<${config.character.name}> `, color: config.character.colour },
-          { text: text.replace(/[\p{C}§]/gu, " "), color: "white" },
+          { text: spoken(text), color: "white" },
         ]);
         if (to) {
           await requireOnline(to);
@@ -163,7 +230,7 @@ export function createActions(
       async run({ text, to }: { text: string; to?: string }) {
         const objection = unspeakable(text);
         if (objection) throw new ActionError(objection);
-        const title = JSON.stringify({ text: text.replace(/[\p{C}§]/gu, " "), color: config.character.colour });
+        const title = JSON.stringify({ text: spoken(text), color: config.character.colour });
         if (to) {
           await requireOnline(to);
           await command(`title ${to} title ${title}`);
@@ -280,7 +347,7 @@ export function createActions(
         limit(`rescue:${name}`, config.limits.rescues_per_player_per_hour, HOUR, `${name} has been rescued enough this hour`);
         // Dropped far below the world, so nothing is left to pick up and this is no way to farm loot.
         for (const type of MONSTERS) {
-          await rcon.run(`execute at ${name} run tp @e[type=${type},distance=..24] ~ -500 ~`);
+          await rcon.run(`execute at ${name} run tp @e[type=minecraft:${type},distance=..24,nbt=!{PersistenceRequired:1b}] ~ -500 ~`);
         }
         await command(`effect give ${name} minecraft:resistance 20 4 true`);
         return `cleared the monsters around ${name}`;
@@ -293,6 +360,7 @@ export function createActions(
       input: z.strictObject({ player, to: player }),
       async run({ player: name, to }: { player: string; to: string }) {
         if (name === to) throw new ActionError("that is the same player");
+        notMidEvent(name);
         const here = await online();
         for (const each of [name, to]) if (!here.includes(each)) throw new ActionError(`${each} is not online`);
         limit(`move:${name}`, config.limits.moves_per_player_per_hour, HOUR, `${name} has been moved enough this hour`);
@@ -487,6 +555,11 @@ export function createActions(
           throw new ActionError(`${eventName} is cooling down for ${name}; it can run again in ${seconds} seconds`);
         }
         eventRunning = true;
+        eventPlayer = name;
+        // Written down before the first command, so a crash or a restart half-way still leaves the cleanup owed.
+        const debt = { id: `${Date.now()}-${eventName}-${name}`, player: name, event: eventName, commands: event.cleanup.map(fill) };
+        if (debt.commands.length > 0) owed?.add(debt);
+        let cleaned = false;
         try {
           for (const step of event.steps) {
             if ("wait_ms" in step) {
@@ -498,11 +571,13 @@ export function createActions(
           }
         } finally {
           try {
-            for (const text of event.cleanup) await rcon.run(fill(text));
+            cleaned = await settle(rcon, debt, owed);
           } finally {
             eventRunning = false;
+            eventPlayer = undefined;
           }
         }
+        if (!cleaned) return `ran ${eventName} for ${name}, but the cleanup could not finish; it will be done when ${name} is next online`;
         return `ran ${eventName} for ${name}`;
       },
     };

@@ -61,6 +61,12 @@ services:
     cpus: 0.5
     pids_limit: 64
     restart: unless-stopped
+    # The audit log goes to the container log, so it is kept to a bounded size.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
 
 networks:
   game:

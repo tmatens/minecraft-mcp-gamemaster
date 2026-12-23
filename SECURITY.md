@@ -11,8 +11,8 @@
 | Risk | Control |
 |---|---|
 | Chat talks Claude into a server command | No action takes a command. Every input is checked against a fixed list or a strict type |
-| Chat pretends to be a join, a death, another player or a system message | Events are read from the log with their source thread. Angle brackets and control characters are replaced |
-| A stranger joins and talks to Claude | Players who are not in the config are dropped before Claude sees them |
+| Chat pretends to be a join, a death, another player or a system message | Nothing from the chat thread can be a join, a death or an advancement, and a line that reads as one is not taken as chat. Angle brackets, control characters and line separators are replaced |
+| A stranger joins and talks to Claude | Their chat, joins and deaths are dropped before Claude sees them. Where they appear in a listed player's death message, by name or through a renamed weapon or mob, that part is replaced with `(a name)` |
 | Too many gifts, heals, moves or messages | Limits in the gateway, not in the prompt |
 | A player gets a false "the owner allows it" written into the notes | Notes cannot widen anything: every limit above applies whatever a note says. Notes are capped at 50 of 300 characters, cleaned like chat, and each change is in the audit log |
 | Somebody floods chat, or joins and leaves over and over, to run up your usage | Events passed to the session are limited per player and in total each minute. The notice about an unlisted player carries no name and is limited to two a minute. Dropped lines stay in the audit log |
@@ -20,11 +20,12 @@
 | A player talks Claude into harmful effects, endless night or a storm of sounds | Effects, sounds and particles come only from your lists, with your time limits. Time and weather are off unless you turn them on, and limited per hour. All of it counts against the overall limit |
 | One player is moved to another to be trapped or hurt | Moves are limited per player per hour and the moved player gets 30 seconds of protection. Who asked is a judgement the model makes, so it can be wrong |
 | A player has the character set reminders without end, to keep it busy | At most ten wait at once, each from 10 seconds to an hour, and each counts against the limit on events when it fires. A reminder is the model's own cleaned text, and it widens nothing |
+| A player logs out half-way through an event, so its cleanup misses them | A cleanup is written down before the event starts and stays owed until it has run with the player online: on their next join, or when the gateway starts. The player of a running event cannot be moved away from it. Creatures an event summoned can still be left behind if the player logs out, so do not make them invulnerable |
 | Claude is talked into scaling an event beyond what you meant | Numbers are whole, inside the range in the config, and an event may run at most 300 commands |
-| Claude reaches your files, shell or other tools | `examples/play.sh` starts a session that has none, and that does not load your personal instruction files or saved notes |
+| Claude reaches your files, shell or other tools | `examples/play.sh` starts a session that has none, and that does not load your personal instruction files, saved notes or account connectors. It still reads managed settings, if your organisation set any. Claude Code changes often, so check with `/mcp` after an update |
 | The RCON password leaks to the model | Only the gateway reads it, from a file |
 | Something else calls the gateway | A token is required, browser requests are refused, and it listens on localhost unless you change that |
-| You need to know what happened | The audit log holds every line passed to the session and every action request that passes the token check, including refusals |
+| You need to know what happened | The audit log holds every line passed to the session and every action request that passes the token check, including refusals and requests for actions that do not exist. An action is written down before it runs, and does not run if that fails |
 | The character posts a link, an email address or a word you ruled out | `say` refuses the line in the gateway |
 
 ## What it does not protect against
@@ -34,7 +35,9 @@
 - **What the session knows about you.** Claude Code tells every session the account's email address, the home folder path and the operating system version. Nothing in the gateway stops the character from repeating them in chat. Run the session as a separate operating system user, with its own Claude account, if that matters to you.
 - **Your own events.** Their commands run with full server rights.
 - **The network.** The gateway speaks plain HTTP. If the channel runs on another machine, use an SSH tunnel or a TLS proxy.
-- **Privacy.** Chat from configured players is sent to Claude, and the audit log keeps what they typed and what the character said and did. Tell your players, and treat the log as private.
+- **Privacy.** Chat from configured players is sent to Claude, and the audit log keeps what they typed and what the character said and did. Claude Code also keeps its own transcript of each session under `~/.claude/projects/`. Tell your players, and treat both as private.
+- **Limits live in memory.** Hourly limits and cooldowns start again when the gateway restarts. Somebody who can restart the gateway already controls it, but a crash loop would loosen them.
+- **Slow lookups.** `locate` can hold the game up for a few seconds when what it looks for is far away. It is limited per hour; set `lookups_per_hour` to 0 to turn it off.
 
 ## When children play
 

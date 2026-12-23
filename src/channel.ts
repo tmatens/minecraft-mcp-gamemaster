@@ -62,7 +62,11 @@ async function readEvents(): Promise<void> {
     buffer += decoder.decode(chunk, { stream: true });
     let end: number;
     while ((end = buffer.indexOf("\n\n")) >= 0) {
-      const data = /^data: (.*)$/m.exec(buffer.slice(0, end))?.[1];
+      const data = buffer
+        .slice(0, end)
+        .split("\n")
+        .find((line) => line.startsWith("data: "))
+        ?.slice(6);
       buffer = buffer.slice(end + 2);
       if (!data) continue;
       const event = JSON.parse(data) as GameEvent;

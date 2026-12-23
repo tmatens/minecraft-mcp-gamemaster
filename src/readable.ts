@@ -8,16 +8,21 @@ export function readableLine(line: string): string | undefined {
   }
   if (typeof entry !== "object" || entry === null || typeof entry["time"] !== "string") return undefined;
   // The log is read in a terminal, and part of it was written by a model or typed by a player.
-  const plain = (value: unknown) => String(value ?? "").replace(/\p{C}/gu, " ");
+  // Runs of spaces are closed up too: padding can push text onto a new line that looks like another entry.
+  const plain = (value: unknown) =>
+    String(value ?? "")
+      .replace(/[\p{C}\p{Z}\s]+/gu, " ")
+      .trim();
   const time = plain(entry["time"]).slice(0, 19).replace("T", " ");
 
   if (typeof entry["heard"] === "string") {
     const who = plain(entry["player"]);
-    const dropped = entry["dropped"] ? "  (over the limit, not passed on)" : "";
-    if (entry["heard"] === "chat") return `${time}  ${who}: ${plain(entry["text"])}${dropped}`;
-    return `${time}  * ${[who, plain(entry["text"])].filter(Boolean).join(" ")}${dropped}`;
+    // The marker goes in front, where nothing a player types can imitate it.
+    const dropped = entry["dropped"] ? "(over the limit, not passed on) " : "";
+    if (entry["heard"] === "chat") return `${time}  ${dropped}${who}: ${plain(entry["text"])}`;
+    return `${time}  ${dropped}* ${[who, plain(entry["text"])].filter(Boolean).join(" ")}`;
   }
-  if (typeof entry["action"] !== "string") return undefined;
+  if (typeof entry["action"] !== "string" || entry["outcome"] === "asked") return undefined;
   const input = (typeof entry["input"] === "object" && entry["input"]) || {};
   const said = entry["action"] === "say";
   const { text, to, ...other } = input as Record<string, unknown>;

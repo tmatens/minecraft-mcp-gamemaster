@@ -17,25 +17,65 @@ const DEATH =
 const ADVANCEMENT =
   /^([A-Za-z0-9_]{1,16}) has ((?:made the advancement|completed the challenge|reached the goal) \[.{1,100}\])$/;
 const FORMATTING = /\u001b\[[0-9;]*m|\u00a7./g;
+const LINE_BREAKS = /[\u2028\u2029]/g;
+
+/**
+ * Every word the game itself uses in a death message, and the names of its creatures. A death
+ * message can also carry the name of a mob, an item or another player, and anybody can choose
+ * those, so a word that is not here and is not a listed player is replaced.
+ */
+const DEATH_WORDS = new Set(
+  (
+    "was were slain shot pummeled pricked killed blown up burned burnt squashed squished impaled skewered stung " +
+    "fireballed frozen struck doomed poked obliterated roasted speared by using to death while whilst trying escape " +
+    "fighting fell from off a an the high place ladder vines some weeping twisting scaffolding out of world into lava " +
+    "fire void water drowned went in flames walked on danger zone due cactus hit ground too hard experienced kinetic " +
+    "energy died starved suffocated wall withered away discovered floor tried swim froze left confines this didn't " +
+    "want live same as magic sonically-charged shriek falling anvil block stalactite stalagmite lightning sweet berry " +
+    "bush intentional game design fireworks with bang because and for it crisp hurt climbing fall far cramming " +
+    "zombie skeleton creeper spider cave enderman witch slime phantom husk stray blaze ghast magma cube wither " +
+    "piglin brute hoglin zoglin zombified pillager vindicator evoker ravager vex guardian elder shulker silverfish " +
+    "endermite warden iron golem wolf bee llama polar bear dolphin panda goat pufferfish ender dragon bogged breeze " +
+    "villager trader creaking player arrow trident tnt bed respawn anchor skull fireball"
+  ).split(" "),
+);
+
+function plainDeath(text: string, players: ReadonlySet<string>): string {
+  const words = text.split(/\s+/).map((word) => {
+    const bare = word.replace(/^[^\p{L}\p{N}_]+|[^\p{L}\p{N}_]+$/gu, "");
+    return players.has(bare) || DEATH_WORDS.has(bare.toLowerCase()) ? bare : "(a name)";
+  });
+  return words.filter((word, index) => word !== "(a name)" || words[index - 1] !== "(a name)").join(" ");
+}
 const MAX_TEXT = 500;
 
 /** Remove control characters and angle brackets, so player text cannot look like markup to the model. */
 export function cleanText(text: string): string {
-  return text.replace(/\p{C}/gu, " ").replaceAll("<", "‹").replaceAll(">", "›").slice(0, MAX_TEXT).trim();
+  return text
+    .replace(/[\p{C}\u2028\u2029]/gu, " ")
+    .replaceAll("<", "‹")
+    .replaceAll(">", "›")
+    .slice(0, MAX_TEXT)
+    .trim();
 }
 
 /** Turn one server log line into an event, or undefined. Unknown players are dropped. */
 export function parseLine(line: string, players: ReadonlySet<string>): ParsedEvent | undefined {
-  const prefix = PREFIX.exec(line.replace(FORMATTING, "").trimEnd());
+  const prefix = PREFIX.exec(line.replace(FORMATTING, "").replace(LINE_BREAKS, " ").trimEnd());
   if (!prefix) return undefined;
   const body = prefix[2]!;
 
+  const fromChatThread = prefix[1]!.startsWith("Async Chat Thread");
   const chat = CHAT.exec(body);
   if (chat) {
+    // Where names are not checked, a player called "<Somebody>" makes their own join or death read as chat
+    // from Somebody. Real chat that says exactly that is rare enough to give up.
+    const tail = `x ${chat[2]!}`;
+    if (!fromChatThread && (PRESENCE.test(tail) || DEATH.test(tail) || ADVANCEMENT.test(`x has ${chat[2]!}`))) return undefined;
     return players.has(chat[1]!) ? { type: "chat", player: chat[1]!, text: cleanText(chat[2]!) } : undefined;
   }
   // Only chat comes from the chat thread, so nothing typed there may pass as a join or a death.
-  if (prefix[1]!.startsWith("Async Chat Thread")) return undefined;
+  if (fromChatThread) return undefined;
 
   const message = body.replace(/^System chat: /, "");
   const presence = PRESENCE.exec(message);
@@ -53,7 +93,7 @@ export function parseLine(line: string, players: ReadonlySet<string>): ParsedEve
     return { type: "advancement", player: advancement[1]!, text: cleanText(advancement[2]!) };
   }
   const death = DEATH.exec(message);
-  if (death && players.has(death[1]!)) return { type: "death", player: death[1]!, text: cleanText(death[2]!) };
+  if (death && players.has(death[1]!)) return { type: "death", player: death[1]!, text: plainDeath(cleanText(death[2]!), players) };
   return undefined;
 }
 
@@ -128,8 +168,10 @@ export function followFile(
     }
     let end: number;
     while ((end = rest.indexOf(10)) >= 0) {
-      onLine(rest.toString("utf8", 0, end));
+      const line = rest.toString("utf8", 0, end);
+      // Moved on first: a line that makes the handler throw must not be read again on every poll.
       rest = rest.subarray(end + 1);
+      onLine(line);
     }
   };
 

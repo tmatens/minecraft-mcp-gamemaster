@@ -30,7 +30,7 @@
       "steps": [
         { "command": "title {player} title {\"text\":\"CHICKEN PARTY\",\"color\":\"gold\"}" },
         {
-          "command": "execute at {player} run summon minecraft:chicken ~ ~1 ~ {Tags:[\"gm_party\"],Invulnerable:1b,DeathLootTable:\"minecraft:empty\"}",
+          "command": "execute at {player} run summon minecraft:chicken ~ ~1 ~ {Tags:[\"gm_party\"],DeathLootTable:\"minecraft:empty\"}",
           "times": "chickens"
         },
         { "wait_ms": 5000 }
@@ -45,7 +45,7 @@
         { "command": "title {player} title {\"text\":\"ZOMBIE DRILL\",\"color\":\"red\"}" },
         { "command": "effect give {player} minecraft:resistance 60 1 true" },
         {
-          "command": "execute at {player} run summon minecraft:zombie ~3 ~ ~ {Tags:[\"gm_drill\"],PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",attributes:[{id:\"minecraft:movement_speed\",base:0.15d}]}",
+          "command": "execute at {player} run summon minecraft:zombie ~3 ~ ~ {Tags:[\"gm_drill\"],DeathLootTable:\"minecraft:empty\",attributes:[{id:\"minecraft:movement_speed\",base:0.15d}]}",
           "times": "zombies"
         },
         { "wait_ms": 10000 },
