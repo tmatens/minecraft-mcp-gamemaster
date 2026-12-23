@@ -315,7 +315,8 @@ test("older death spots come from the gateway's own record, never from the reque
   const listed = await actions["recent_deaths"]!.run({ player: "Alex_Test" });
   assert.match(listed.split("\n")[1]!, /^2: minecraft:overworld at 10 6 -3, \d{4}-\d\d-\d\d \d\d:\d\d UTC$/);
   await actions["send_to_last_death"]!.run({ player: "Alex_Test", number: 2 });
-  assert.ok(game.commands.includes("execute in minecraft:overworld run tp Alex_Test 10.5 6 -3.5"));
+  assert.ok(game.commands.includes("execute in minecraft:overworld run tp Alex_Test 10.5 6 -2.5"));
+  // Block -3 runs from -3.0 to -2.0, so its middle is -2.5. "-3.5" would be the block next to the one that was checked.
   for (const extra of [{ number: 6 }, { number: 0 }, { x: 1 }, { position: "0 0 0" }]) {
     await assert.rejects(actions["send_to_last_death"]!.run({ player: "Alex_Test", ...extra }), ActionError);
   }
