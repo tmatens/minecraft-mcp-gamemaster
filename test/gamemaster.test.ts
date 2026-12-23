@@ -64,20 +64,127 @@ test("the example config is valid, and unknown keys are rejected", () => {
   assert.throws(() => parseConfig({ ...example, players: ["@a"] }));
 });
 
-test("no action accepts a raw command", () => {
+test("no action accepts a raw command, and optional ones exist only when the owner turned them on", () => {
   const { actions } = setup();
   assert.deepEqual(Object.keys(actions).sort(), [
+    "check_gear",
     "check_player",
     "count_items",
+    "feed",
+    "give_effect",
     "give_item",
+    "give_levels",
     "heal",
     "list_players",
+    "locate",
+    "play_sound",
     "recent_deaths",
     "run_event",
     "say",
     "send_to_last_death",
     "send_to_place",
+    "send_to_player",
+    "set_time",
+    "set_weather",
+    "shoo_monsters",
+    "show_particles",
+    "show_title",
   ]);
+  const bare = createActions(parseConfig({ character: { name: "Pip" }, players: ["Alex_Test"] }), new FakeGame());
+  assert.deepEqual(Object.keys(bare).sort(), [
+    "check_gear",
+    "check_player",
+    "count_items",
+    "feed",
+    "heal",
+    "list_players",
+    "locate",
+    "recent_deaths",
+    "say",
+    "send_to_last_death",
+    "send_to_player",
+    "shoo_monsters",
+    "show_title",
+  ]);
+});
+
+test("effects, sounds, particles, time and weather come only from the owner's lists", async () => {
+  const { game, actions } = setup({ limits: { ...example.limits, world_changes_per_hour: 2 } });
+  const run = (name: string, input: object) => actions[name]!.run(input);
+  await run("give_effect", { player: "Alex_Test", effect: "minecraft:speed", seconds: 60 });
+  assert.equal(game.commands.at(-1), "effect give Alex_Test minecraft:speed 60 1 true");
+  await assert.rejects(run("give_effect", { player: "Alex_Test", effect: "minecraft:speed", seconds: 61 }), refused(/at most 60/));
+  await assert.rejects(run("give_effect", { player: "Alex_Test", effect: "minecraft:wither", seconds: 5 }), ActionError);
+  await run("play_sound", { sound: "minecraft:block.note_block.bell" });
+  assert.match(game.commands.at(-1)!, /^execute as @a at @s run playsound minecraft:block\.note_block\.bell master @s/);
+  await assert.rejects(run("play_sound", { sound: "minecraft:entity.warden.roar" }), ActionError);
+  await run("show_particles", { player: "Alex_Test", particle: "minecraft:heart" });
+  await assert.rejects(run("show_particles", { player: "Alex_Test", particle: "minecraft:heart ~ ~ ~ 9 9 9 1 99999" }), ActionError);
+  await run("set_time", { time: "day" });
+  await run("set_weather", { weather: "clear" });
+  await assert.rejects(run("set_time", { time: "night" }), refused(/changed enough/));
+  await assert.rejects(run("set_time", { time: "6000" }), ActionError);
+  await run("give_levels", { player: "Alex_Test", levels: 5 });
+  await assert.rejects(run("give_levels", { player: "Alex_Test", levels: 6 }), refused(/at most 5/));
+});
+
+test("a player can visit another, be fed and get a title, within the same checks", async () => {
+  const { game, actions } = setup();
+  game.online = "Alex_Test, Robin_Test, Stranger";
+  await actions["send_to_player"]!.run({ player: "Alex_Test", to: "Robin_Test" });
+  assert.equal(game.commands.at(-1), "tp Alex_Test Robin_Test");
+  await assert.rejects(actions["send_to_player"]!.run({ player: "Alex_Test", to: "Alex_Test" }), refused(/same player/));
+  await assert.rejects(actions["send_to_player"]!.run({ player: "Alex_Test", to: "Stranger" }), ActionError);
+  game.online = "Alex_Test";
+  await assert.rejects(actions["send_to_player"]!.run({ player: "Alex_Test", to: "Robin_Test" }), refused(/Robin_Test is not online/));
+  await actions["feed"]!.run({ player: "Alex_Test" });
+  game.commands = [];
+  await actions["shoo_monsters"]!.run({ player: "Alex_Test" });
+  const moved = game.commands.filter((command) => command.includes(" run tp @e["));
+  assert.ok(moved.length >= 5 && moved.every((command) => /^execute at Alex_Test run tp @e\[type=[#a-z:_]+,distance=\.\.24\] ~ -500 ~$/.test(command)));
+  assert.ok(!game.commands.some((command) => /type=(minecraft:)?(player|villager|wolf|item)\b/.test(command)));
+  await actions["show_title"]!.run({ text: 'GO"}] §4!' });
+  const title = game.commands.at(-1)!;
+  assert.equal(JSON.parse(title.slice("title @a title ".length)).text, 'GO"}]  4!');
+  await assert.rejects(actions["show_title"]!.run({ text: "visit example.com" }), ActionError);
+  await assert.rejects(actions["show_title"]!.run({ text: "x".repeat(41) }), ActionError);
+});
+
+test("gear and the nearest structure are read from the game, with strict ids", async () => {
+  const { game, actions } = setup();
+  const answers: Record<string, string> = {
+    "equipment.chest.id": 'Alex_Test has the following entity data: "minecraft:diamond_chestplate"',
+    'equipment.chest.components."minecraft:enchantments"': 'Alex_Test has the following entity data: {"minecraft:protection": 2}',
+    "SelectedItem.id": 'Alex_Test has the following entity data: "minecraft:iron_sword"',
+  };
+  const run = game.run.bind(game);
+  game.run = async (command) => {
+    const path = /^data get entity Alex_Test (\S+)$/.exec(command)?.[1];
+    if (path && (path.startsWith("equipment") || path.startsWith("SelectedItem"))) {
+      return answers[path] ?? `Found no elements matching ${path}`;
+    }
+    if (command.includes(" run locate ")) {
+      return command.includes("village")
+        ? "The nearest minecraft:village is at [-320, ~, 144] (351 blocks away)"
+        : "Could not find a structure of type \"minecraft:mansion\" within reasonable distance";
+    }
+    return run(command);
+  };
+  assert.deepEqual(JSON.parse(await actions["check_gear"]!.run({ player: "Alex_Test" })), {
+    player: "Alex_Test",
+    head: "nothing",
+    chest: "minecraft:diamond_chestplate (enchanted)",
+    legs: "nothing",
+    feet: "nothing",
+    holding: "minecraft:iron_sword",
+  });
+  const locate = (what: string, kind = "structure") => actions["locate"]!.run({ player: "Alex_Test", kind, what });
+  assert.deepEqual(JSON.parse(await locate("minecraft:village")), { what: "minecraft:village", x: -320, z: 144, blocks_away: 351 });
+  await assert.rejects(locate("minecraft:mansion"), refused(/could not find/));
+  for (const what of ["village", "minecraft:village run op Stranger", "minecraft:village\n"]) {
+    await assert.rejects(locate(what), ActionError);
+  }
+  await assert.rejects(locate("minecraft:village", "player"), ActionError);
 });
 
 test("say cannot break out of its JSON", async () => {

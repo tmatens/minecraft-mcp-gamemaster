@@ -70,6 +70,15 @@ export const configSchema = z.strictObject({
   places: z.record(id, place).default({}),
   /** Item id -> the most that one call may give. */
   items: z.record(resource, z.int().min(1).max(64)).default({}),
+  /** Effects the character may give, with the longest time and the strength. Leave out the ones you do not want. */
+  effects: z
+    .record(resource, z.strictObject({ max_seconds: z.int().min(1).max(600), level: z.int().min(1).max(5).default(1) }))
+    .default({}),
+  /** Sounds and particle effects the character may use, by full id. Harmless, but your choice. */
+  sounds: z.array(resource).max(50).default([]),
+  particles: z.array(resource).max(50).default([]),
+  /** Changes that everybody on the server feels. Off unless you turn them on. */
+  world: z.strictObject({ time: z.boolean().default(false), weather: z.boolean().default(false) }).prefault({}),
   events: z.record(id, event).default({}),
   /** Words or phrases the character must never say. Links and email addresses are always refused. */
   never_say: z.array(z.string().trim().min(2).max(40)).max(200).default([]),
@@ -79,6 +88,13 @@ export const configSchema = z.strictObject({
       gifts_per_player_per_hour: z.int().min(0).default(6),
       heals_per_player_per_hour: z.int().min(0).default(6),
       moves_per_player_per_hour: z.int().min(0).default(12),
+      effects_per_player_per_hour: z.int().min(0).default(12),
+      rescues_per_player_per_hour: z.int().min(0).default(6),
+      world_changes_per_hour: z.int().min(0).default(6),
+      /** Searches for the nearest structure or biome. They are slow for the server, so few. */
+      lookups_per_hour: z.int().min(0).default(12),
+      /** Experience levels in one gift. 0 turns the action off. They count as gifts. */
+      levels_per_gift: z.int().min(0).max(100).default(0),
       /** Events passed to the session. More than this is dropped before the model sees it. */
       heard_per_player_per_minute: z.int().min(1).max(600).default(12),
       heard_per_minute: z.int().min(1).max(600).default(40),

@@ -6,15 +6,19 @@ Let Claude play a character on your Minecraft server, without handing it the ser
 
 > **Adult supervision required.** If children play, an adult should run the session and keep an eye on it. The limits here stop the character from doing harm in the game. They do not make an AI a safe unsupervised companion for a child. See [SECURITY.md](SECURITY.md#when-children-play).
 
-Players talk to the character in normal chat. Claude hears it within about a second and answers with a short list of actions:
+Players talk to the character in normal chat. Claude hears it within about a second and answers with a fixed list of actions, which it is free to combine:
 
-- speak, to everyone or to one player
-- check a player's health, food, level and position, or count items they carry
-- heal
-- move a player to a named place, or back to where they died, including an older death the gateway recorded
-- give an approved item
-- run an event you scripted, with numbers you allow it to choose, such as how many chickens
-- keep short notes, so promises and tasks last from one session to the next
+| | Actions |
+|---|---|
+| Talk | speak to everyone or one player, show a title in big letters, play a sound, show particles |
+| Look | list who is online; check health, food, level and position; see what a player wears and holds; count items they carry; find the nearest structure or biome; list recent deaths |
+| Help | heal, feed, give an effect such as night vision, clear the monsters around a player who keeps dying |
+| Move | to a named place, to another player, or back to where the player died |
+| Reward | give an approved item, give experience levels, run an event you scripted |
+| World | change the time of day or the weather |
+| Remember | keep short notes, so promises and tasks last from one session to the next |
+
+Sounds, particles, effects, items, places and events come from lists in your config. An action with an empty list, or one you left switched off, does not exist for the character.
 
 There is no action for raw commands.
 
@@ -79,8 +83,11 @@ The persona only shapes how the character talks and what it chooses to do. What 
 | `places` | Named landing spots. A move is refused if the spot is blocked or has no floor |
 | `items` | Approved items, and the most per gift |
 | `events` | Scripts you wrote. `{player}` is the chosen player. `numbers` are whole numbers the character may pick inside your range, used as `{name}` or as a step's `times`, so one event can be scaled for different players. `cleanup` always runs. Use them for anything special: a prize with enchantments, levels, a small show |
+| `effects` | Effects it may give, each with the longest time and the strength |
+| `sounds`, `particles` | Sounds it may play and particles it may show |
+| `world` | Whether it may change the time of day and the weather. Both are off unless you turn them on |
 | `never_say` | Words or phrases the character must not say. Links and email addresses are always refused |
-| `limits` | Actions per minute, and gifts, heals and moves per player per hour. Also how many chat lines and other events reach the session each minute, per player and in total; the rest are dropped, which caps what a flood of chat can cost you |
+| `limits` | Actions per minute; gifts, heals, moves, effects and rescues per player per hour; world changes and searches per hour; experience levels per gift (0 turns that off). Also how many chat lines and other events reach the session each minute, per player and in total; the rest are dropped, which caps what a flood of chat can cost you |
 
 Commands inside `events` run with full server rights. Review them like code.
 
