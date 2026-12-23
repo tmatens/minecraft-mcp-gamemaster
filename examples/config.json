@@ -45,7 +45,7 @@
         { "command": "title {player} title {\"text\":\"ZOMBIE DRILL\",\"color\":\"red\"}" },
         { "command": "effect give {player} minecraft:resistance 60 1 true" },
         {
-          "command": "execute at {player} run summon minecraft:zombie ~3 ~ ~ {Tags:[\"gm_drill\"],DeathLootTable:\"minecraft:empty\",attributes:[{id:\"minecraft:movement_speed\",base:0.15d}]}",
+          "command": "execute at {player} run summon minecraft:zombie ~ ~ ~ {Tags:[\"gm_drill\"],DeathLootTable:\"minecraft:empty\",attributes:[{id:\"minecraft:movement_speed\",base:0.15d}]}",
           "times": "zombies"
         },
         { "wait_ms": 10000 },
@@ -79,6 +79,134 @@
       ],
       "cleanup": ["attribute {player} minecraft:scale base set 1"],
       "cooldown_s": 600
+    },
+    "boss_fight": {
+      "description": "A boss fight: one strong zombie with guards, up to two minutes. Pick low health and few guards for a younger player. The result says how many are left; 0 means the player won.",
+      "numbers": {
+        "health": {
+          "min": 40,
+          "max": 300
+        },
+        "guards": {
+          "min": 0,
+          "max": 4
+        }
+      },
+      "steps": [
+        {
+          "command": "title {player} title {\"text\":\"BOSS FIGHT\",\"color\":\"dark_red\"}"
+        },
+        {
+          "wait_ms": 3000
+        },
+        {
+          "command": "execute at {player} run summon minecraft:zombie ~ ~ ~ {Tags:[\"gm_boss\"],CustomName:\"The Coop Crusher\",Glowing:1b,Health:{health}f,equipment:{head:{id:\"minecraft:leather_helmet\",count:1}},drop_chances:{head:0f},DeathLootTable:\"minecraft:empty\",attributes:[{id:\"minecraft:max_health\",base:{health}},{id:\"minecraft:scale\",base:1.5}]}"
+        },
+        {
+          "command": "execute at {player} run summon minecraft:zombie ~ ~ ~ {Tags:[\"gm_boss\"],DeathLootTable:\"minecraft:empty\"}",
+          "times": "guards"
+        },
+        {
+          "wait_ms": 10000
+        },
+        {
+          "check": "execute if entity @e[tag=gm_boss]",
+          "as": "left",
+          "end_event_if": "none"
+        },
+        {
+          "wait_ms": 10000
+        },
+        {
+          "check": "execute if entity @e[tag=gm_boss]",
+          "as": "left",
+          "end_event_if": "none"
+        },
+        {
+          "wait_ms": 10000
+        },
+        {
+          "check": "execute if entity @e[tag=gm_boss]",
+          "as": "left",
+          "end_event_if": "none"
+        },
+        {
+          "wait_ms": 10000
+        },
+        {
+          "check": "execute if entity @e[tag=gm_boss]",
+          "as": "left",
+          "end_event_if": "none"
+        },
+        {
+          "wait_ms": 10000
+        },
+        {
+          "check": "execute if entity @e[tag=gm_boss]",
+          "as": "left",
+          "end_event_if": "none"
+        },
+        {
+          "wait_ms": 10000
+        },
+        {
+          "check": "execute if entity @e[tag=gm_boss]",
+          "as": "left",
+          "end_event_if": "none"
+        },
+        {
+          "wait_ms": 10000
+        },
+        {
+          "check": "execute if entity @e[tag=gm_boss]",
+          "as": "left",
+          "end_event_if": "none"
+        },
+        {
+          "wait_ms": 10000
+        },
+        {
+          "check": "execute if entity @e[tag=gm_boss]",
+          "as": "left",
+          "end_event_if": "none"
+        },
+        {
+          "wait_ms": 10000
+        },
+        {
+          "check": "execute if entity @e[tag=gm_boss]",
+          "as": "left",
+          "end_event_if": "none"
+        },
+        {
+          "wait_ms": 10000
+        },
+        {
+          "check": "execute if entity @e[tag=gm_boss]",
+          "as": "left",
+          "end_event_if": "none"
+        },
+        {
+          "wait_ms": 10000
+        },
+        {
+          "check": "execute if entity @e[tag=gm_boss]",
+          "as": "left",
+          "end_event_if": "none"
+        },
+        {
+          "wait_ms": 10000
+        },
+        {
+          "check": "execute if entity @e[tag=gm_boss]",
+          "as": "left",
+          "end_event_if": "none"
+        }
+      ],
+      "cleanup": [
+        "kill @e[tag=gm_boss]"
+      ],
+      "cooldown_s": 900
     },
     "soft_landing_boots": {
       "description": "A prize for a finished task: boots enchanted with Feather Falling II, and three levels.",
