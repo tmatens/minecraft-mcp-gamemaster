@@ -5,7 +5,7 @@ import { loadConfig, readSecret, requireEnv } from "./config.ts";
 import { EventBus, followFile, parseLine } from "./events.ts";
 import { NotesStore } from "./notes.ts";
 import { Rcon } from "./rcon.ts";
-import { createGateway } from "./server.ts";
+import { createGateway, type AuditEntry, type HeardEntry } from "./server.ts";
 
 const config = loadConfig(requireEnv("GAMEMASTER_CONFIG"));
 const rcon = new Rcon({
@@ -18,6 +18,11 @@ const auditFile = process.env["GAMEMASTER_AUDIT_FILE"];
 const notesFile = process.env["GAMEMASTER_NOTES_FILE"];
 const players = new Set(config.players);
 const bus = new EventBus();
+const record = (entry: AuditEntry | HeardEntry) => {
+  const line = JSON.stringify(entry);
+  if (auditFile) appendFileSync(auditFile, `${line}\n`, { mode: 0o600 });
+  else console.log(line);
+};
 const strangerNotices = new RateLimiter();
 
 const stopFollowing = followFile(
@@ -27,6 +32,7 @@ const stopFollowing = followFile(
     if (!event) return;
     // Anyone can join and leave over and over; that must not turn into a stream of work for the model.
     if (event.type === "stranger" && !strangerNotices.take("stranger", 2, 60_000)) return;
+    record({ time: new Date().toISOString(), heard: event.type, player: event.player, text: event.text });
     bus.publish(event);
   },
   500,
@@ -37,11 +43,7 @@ const server = createGateway({
   token: readSecret(requireEnv("GAMEMASTER_TOKEN_FILE"), 32),
   actions: createActions(config, rcon, undefined, undefined, notesFile ? new NotesStore(notesFile) : undefined),
   bus,
-  audit(entry) {
-    const line = JSON.stringify(entry);
-    if (auditFile) appendFileSync(auditFile, `${line}\n`, { mode: 0o600 });
-    else console.log(line);
-  },
+  audit: record,
 });
 
 const host = process.env["GAMEMASTER_HOST"] ?? "127.0.0.1";

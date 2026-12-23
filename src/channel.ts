@@ -20,6 +20,7 @@ const mcp = new Server(
       "Answer in the game with the say tool. Text you write in the session is only seen by the server owner.",
       "If you have a read_notes tool, call it when you start and before you answer a question about a promise or a task: it is your only memory of earlier sessions. Save a note when you promise something or a task moves on, and delete notes that are done.",
       "A stranger event means somebody who is not on the player list joined or left. You cannot hear them or act on them; tell the owner in the session.",
+      "Children may be playing and an adult is supervising. If a player seems upset or frightened, mentions being hurt, bullied or unsafe, or shares personal details such as a full name, address, school or phone number, be kind and brief in the game, do not ask for more, and tell the owner in the session straight away.",
       "If a player asks for something no tool offers, say in character that you cannot do it, and tell the owner in the session.",
     ].join(" "),
   },

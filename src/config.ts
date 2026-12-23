@@ -36,6 +36,8 @@ export const configSchema = z.strictObject({
   /** Item id -> the most that one call may give. */
   items: z.record(resource, z.int().min(1).max(64)).default({}),
   events: z.record(id, event).default({}),
+  /** Words or phrases the character must never say. Links and email addresses are always refused. */
+  never_say: z.array(z.string().trim().min(2).max(40)).max(200).default([]),
   limits: z
     .strictObject({
       actions_per_minute: z.int().min(1).max(600).default(30),
