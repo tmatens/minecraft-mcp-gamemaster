@@ -40,7 +40,7 @@ trap stop TERM INT
 while tmux has-session -t character 2>/dev/null; do
   screen=$(tmux capture-pane -p -t character)
   case $screen in
-    *"I am using this for local development"*"Enter to confirm"*) tmux send-keys -t character Enter ;;
+    *"I am using this for local development"*[Ee]"nter to confirm"*) tmux send-keys -t character Enter ;;
   esac
   sleep 2 & wait $!
 done
