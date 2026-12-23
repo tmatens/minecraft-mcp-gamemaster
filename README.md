@@ -11,9 +11,9 @@ Players talk to the character in normal chat. Claude hears it within about a sec
 - speak, to everyone or to one player
 - check a player's health, food, level and position, or count items they carry
 - heal
-- move a player to a named place, or back to where they last died
+- move a player to a named place, or back to where they died, including an older death the gateway recorded
 - give an approved item
-- run an event you scripted
+- run an event you scripted, with numbers you allow it to choose, such as how many chickens
 - keep short notes, so promises and tasks last from one session to the next
 
 There is no action for raw commands.
@@ -78,9 +78,9 @@ The persona only shapes how the character talks and what it chooses to do. What 
 | `players` | The only players who are heard or acted on |
 | `places` | Named landing spots. A move is refused if the spot is blocked or has no floor |
 | `items` | Approved items, and the most per gift |
-| `events` | Scripts you wrote, with `{player}` as the only placeholder. `cleanup` always runs. Use them for anything special: a prize with enchantments, levels, a small show |
+| `events` | Scripts you wrote. `{player}` is the chosen player. `numbers` are whole numbers the character may pick inside your range, used as `{name}` or as a step's `times`, so one event can be scaled for different players. `cleanup` always runs. Use them for anything special: a prize with enchantments, levels, a small show |
 | `never_say` | Words or phrases the character must not say. Links and email addresses are always refused |
-| `limits` | Actions per minute, and gifts, heals and moves per player per hour |
+| `limits` | Actions per minute, and gifts, heals and moves per player per hour. Also how many chat lines and other events reach the session each minute, per player and in total; the rest are dropped, which caps what a flood of chat can cost you |
 
 Commands inside `events` run with full server rights. Review them like code.
 
@@ -95,11 +95,27 @@ The gateway is configured with environment variables:
 | `RCON_HOST`, `RCON_PORT` | `127.0.0.1`, `25575` |
 | `GAMEMASTER_HOST`, `GAMEMASTER_PORT` | `127.0.0.1`, `8765` |
 | `GAMEMASTER_AUDIT_FILE` | standard output. One line for everything the session heard and for every action, so it reads as a transcript |
-| `GAMEMASTER_NOTES_FILE` | not set: the character has no notes and forgets everything between sessions |
+| `GAMEMASTER_DATA_DIR` | not set: the character has no notes, and death spots are forgotten when the gateway restarts |
 
 ## What the character hears
 
 Chat, joins, leaves, deaths and advancements of the players in the config. When somebody else joins or leaves, the session is told that an unlisted player did, without the name, and nothing they type is passed on.
+
+## Reading what happened
+
+The audit log has one JSON line for everything the session heard and everything the character did. To read it as a transcript:
+
+```sh
+docker compose -f examples/compose.yml logs --no-log-prefix gateway | node dist/transcript.js
+# or, with GAMEMASTER_AUDIT_FILE set:
+node dist/transcript.js /path/to/audit.jsonl
+```
+
+```text
+2026-01-02 03:04:05  Alex_Test: can I have some bread?
+2026-01-02 03:04:07  [CHARACTER give_item {"player":"Alex_Test","item":"minecraft:bread","count":4}]  -> gave Alex_Test 4 minecraft:bread
+2026-01-02 03:04:08  CHARACTER to Alex_Test: Bawk! Four loaves, fresh.
+```
 
 ## Development
 

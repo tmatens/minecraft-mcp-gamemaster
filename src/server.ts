@@ -16,7 +16,7 @@ export type AuditEntry = {
 };
 
 /** A line the gateway passed on to the session, so the log holds both sides of the conversation. */
-export type HeardEntry = { time: string; heard: GameEvent["type"]; player: string; text: string };
+export type HeardEntry = { time: string; heard: GameEvent["type"]; player: string; text: string; dropped?: true };
 
 const digest = (text: string) => createHash("sha256").update(text).digest();
 

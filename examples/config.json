@@ -10,14 +10,14 @@
   },
   "events": {
     "chicken_party": {
-      "description": "Five harmless chickens dance around the player for a few seconds.",
+      "description": "Harmless chickens dance around the player for a few seconds. Fewer for a calm moment, more for a celebration.",
+      "numbers": { "chickens": { "min": 1, "max": 12 } },
       "steps": [
         { "command": "title {player} title {\"text\":\"CHICKEN PARTY\",\"color\":\"gold\"}" },
-        { "command": "execute at {player} run summon minecraft:chicken ~ ~1 ~ {Tags:[\"gm_party\"],Invulnerable:1b,DeathLootTable:\"minecraft:empty\"}" },
-        { "command": "execute at {player} run summon minecraft:chicken ~ ~1 ~ {Tags:[\"gm_party\"],Invulnerable:1b,DeathLootTable:\"minecraft:empty\"}" },
-        { "command": "execute at {player} run summon minecraft:chicken ~ ~1 ~ {Tags:[\"gm_party\"],Invulnerable:1b,DeathLootTable:\"minecraft:empty\"}" },
-        { "command": "execute at {player} run summon minecraft:chicken ~ ~1 ~ {Tags:[\"gm_party\"],Invulnerable:1b,DeathLootTable:\"minecraft:empty\"}" },
-        { "command": "execute at {player} run summon minecraft:chicken ~ ~1 ~ {Tags:[\"gm_party\"],Invulnerable:1b,DeathLootTable:\"minecraft:empty\"}" },
+        {
+          "command": "execute at {player} run summon minecraft:chicken ~ ~1 ~ {Tags:[\"gm_party\"],Invulnerable:1b,DeathLootTable:\"minecraft:empty\"}",
+          "times": "chickens"
+        },
         { "wait_ms": 5000 }
       ],
       "cleanup": ["kill @e[tag=gm_party]"],
@@ -36,6 +36,8 @@
     "actions_per_minute": 30,
     "gifts_per_player_per_hour": 6,
     "heals_per_player_per_hour": 6,
-    "moves_per_player_per_hour": 12
+    "moves_per_player_per_hour": 12,
+    "heard_per_player_per_minute": 12,
+    "heard_per_minute": 40
   }
 }

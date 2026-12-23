@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import * as z from "zod";
 import type { Config } from "./config.ts";
+import { parseDeathLocation, type DeathLog } from "./deaths.ts";
 import { cleanText } from "./events.ts";
 import { MAX_NOTE_LENGTH, MAX_NOTES, type NotesStore } from "./notes.ts";
 import type { CommandRunner } from "./rcon.ts";
@@ -27,6 +28,12 @@ export class RateLimiter {
     if (allowed) recent.push(now);
     this.#uses.set(key, recent);
     return allowed;
+  }
+
+  /** Seconds until the next use of a full key would be allowed. */
+  secondsLeft(key: string, windowMs: number): number {
+    const oldest = Math.min(...(this.#uses.get(key) ?? [this.#now() - windowMs]));
+    return Math.max(1, Math.ceil((oldest + windowMs - this.#now()) / 1000));
   }
 }
 
@@ -57,10 +64,9 @@ export type Action = {
 export function createActions(
   config: Config,
   rcon: CommandRunner,
-  limiter = new RateLimiter(),
-  settleMs = 1000,
-  notes?: NotesStore,
+  options: { limiter?: RateLimiter; settleMs?: number; notes?: NotesStore; deaths?: DeathLog } = {},
 ): Record<string, Action> {
+  const { limiter = new RateLimiter(), settleMs = 1000, notes, deaths } = options;
   const player = z.enum(config.players as [string, ...string[]]);
   const unspeakable = speechFilter(config.never_say);
   let eventRunning = false;
@@ -179,19 +185,34 @@ export function createActions(
         return JSON.stringify({ player: name, counts });
       },
     },
-    send_to_last_death: {
-      description:
-        "Move a player to where they last died, so they can get their things back. Refuses if there is no safe spot there.",
+    recent_deaths: {
+      description: "List where a player died lately, newest first, with a number for send_to_last_death.",
       input: z.strictObject({ player }),
       async run({ player: name }: { player: string }) {
+        const known = deaths?.list(name) ?? [];
+        const lines = known.map(
+          (death, index) =>
+            `${index + 1}: ${death.dimension} at ${death.x} ${death.y} ${death.z}, ${death.time.slice(0, 16).replace("T", " ")} UTC`,
+        );
+        return lines.join("\n") || `no deaths on record for ${name} since the gateway started keeping track`;
+      },
+    },
+    send_to_last_death: {
+      description:
+        "Move a player to where they died, so they can get their things back. Without a number it is the latest death; " +
+        "a number from recent_deaths picks an older one. Refuses if there is no safe spot there.",
+      input: z.strictObject({ player, number: z.int().min(1).max(5).optional() }),
+      async run({ player: name, number = 1 }: { player: string; number?: number }) {
         await requireOnline(name);
-        const death = await rcon.run(`data get entity ${name} LastDeathLocation`);
-        const dimension = /dimension: "([a-z0-9_.-]+:[a-z0-9_./-]+)"/.exec(death)?.[1];
-        const position = /pos: \[I; (-?\d+), (-?\d+), (-?\d+)\]/.exec(death);
-        if (!dimension || !position) throw new ActionError(`${name} has no death on record`);
-        const [x, y, depth] = position.slice(1).map(Number) as [number, number, number];
-        await land(name, { dimension, x, y, z: depth }, "that spot", [0, 1, 2, 3]);
-        return `moved ${name} to where they last died`;
+        // Positions come from the gateway's own record or from the game, never from the request.
+        let spot = deaths?.list(name)[number - 1];
+        if (!spot && number === 1) {
+          const asked = parseDeathLocation(await rcon.run(`data get entity ${name} LastDeathLocation`));
+          if (asked) spot = { time: "", ...asked };
+        }
+        if (!spot) throw new ActionError(number === 1 ? `${name} has no death on record` : `${name} has no death number ${number} on record`);
+        await land(name, spot, "that spot", [0, 1, 2, 3]);
+        return `moved ${name} to where they died`;
       },
     },
     heal: {
@@ -237,22 +258,51 @@ export function createActions(
 
   const events = Object.keys(config.events);
   if (events.length > 0) {
+    const summary = (name: string) => {
+      const event = config.events[name]!;
+      const numbers = Object.entries(event.numbers).map(([key, range]) => `${key} ${range.min} to ${range.max}`);
+      return `${name}${numbers.length > 0 ? ` (numbers: ${numbers.join(", ")})` : ""}: ${event.description}`;
+    };
     actions["run_event"] = {
       description:
-        "Run a scripted event the server owner approved. " +
-        events.map((name) => `${name}: ${config.events[name]!.description}`).join(" "),
-      input: z.strictObject({ event: z.enum(events as [string, ...string[]]), player }),
-      async run({ event: eventName, player: name }: { event: string; player: string }) {
+        "Run a scripted event the server owner approved. Some take numbers, which you choose inside the range shown, " +
+        "for example to make it easier for a younger player. " +
+        events.map(summary).join(" "),
+      input: z.strictObject({
+        event: z.enum(events as [string, ...string[]]),
+        player,
+        numbers: z.record(z.string().max(32), z.int()).optional(),
+      }),
+      async run({ event: eventName, player: name, numbers = {} }: { event: string; player: string; numbers?: Record<string, number> }) {
         const event = config.events[eventName]!;
-        const fill = (text: string) => text.replaceAll("{player}", name);
+        for (const key of Object.keys(numbers)) {
+          if (!Object.hasOwn(event.numbers, key)) throw new ActionError(`${eventName} has no number called ${key}`);
+        }
+        for (const [key, range] of Object.entries(event.numbers)) {
+          const value = numbers[key];
+          if (value === undefined || value < range.min || value > range.max) {
+            throw new ActionError(`${eventName} needs ${key} from ${range.min} to ${range.max}`);
+          }
+        }
+        const fill = (text: string) =>
+          Object.keys(event.numbers).reduce((filled, key) => filled.replaceAll(`{${key}}`, String(numbers[key])), text.replaceAll("{player}", name));
         await requireOnline(name);
-        if (eventRunning) throw new ActionError("another event is still running");
-        limit(`event:${eventName}`, 1, event.cooldown_s * 1000, `${eventName} is cooling down`);
+        if (eventRunning) throw new ActionError("another event is still running; try again when it has finished");
+        // Each player has their own cooldown, so one child's turn does not cost another theirs.
+        const cooldown = `event:${eventName}:${name}`;
+        if (!limiter.take(cooldown, 1, event.cooldown_s * 1000)) {
+          const seconds = limiter.secondsLeft(cooldown, event.cooldown_s * 1000);
+          throw new ActionError(`${eventName} is cooling down for ${name}; it can run again in ${seconds} seconds`);
+        }
         eventRunning = true;
         try {
           for (const step of event.steps) {
-            if ("wait_ms" in step) await sleep(step.wait_ms);
-            else await command(fill(step.command));
+            if ("wait_ms" in step) {
+              await sleep(step.wait_ms);
+              continue;
+            }
+            const times = typeof step.times === "number" ? step.times : numbers[step.times]!;
+            for (let done = 0; done < times; done++) await command(fill(step.command));
           }
         } finally {
           try {

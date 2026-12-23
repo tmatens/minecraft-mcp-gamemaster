@@ -15,7 +15,9 @@
 | A stranger joins and talks to Claude | Players who are not in the config are dropped before Claude sees them |
 | Too many gifts, heals, moves or messages | Limits in the gateway, not in the prompt |
 | A player gets a false "the owner allows it" written into the notes | Notes cannot widen anything: every limit above applies whatever a note says. Notes are capped at 50 of 300 characters, cleaned like chat, and each change is in the audit log |
-| An unlisted player joins and leaves repeatedly to keep the model busy | The notice carries no name and is limited to two a minute |
+| Somebody floods chat, or joins and leaves over and over, to run up your usage | Events passed to the session are limited per player and in total each minute. The notice about an unlisted player carries no name and is limited to two a minute. Dropped lines stay in the audit log |
+| Claude is talked into sending a player to made-up coordinates | A move only goes to a place in the config or to a death spot that the game reported to the gateway |
+| Claude is talked into scaling an event beyond what you meant | Numbers are whole, inside the range in the config, and an event may run at most 300 commands |
 | Claude reaches your files, shell or other tools | `examples/play.sh` starts a session that has none, and that does not load your personal instruction files or saved notes |
 | The RCON password leaks to the model | Only the gateway reads it, from a file |
 | Something else calls the gateway | A token is required, browser requests are refused, and it listens on localhost unless you change that |
