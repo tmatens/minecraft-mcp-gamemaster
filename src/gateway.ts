@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-import { appendFileSync } from "node:fs";
 import { createActions, settle } from "./actions.ts";
 import { join } from "node:path";
 import { loadConfig, readSecret, requireEnv } from "./config.ts";
 import { DeathLog, parseDeathLocation } from "./deaths.ts";
 import { EventBus, followFile, parseLine, type ParsedEvent } from "./events.ts";
 import { EventGate } from "./gate.ts";
+import { auditLog } from "./log.ts";
 import { NotesStore } from "./notes.ts";
 import { OwedCleanups } from "./owed.ts";
 import { Rcon } from "./rcon.ts";
@@ -25,11 +25,7 @@ const notes = dataDir ? new NotesStore(join(dataDir, "notes.json")) : undefined;
 const deaths = new DeathLog(dataDir ? join(dataDir, "deaths.json") : undefined);
 const players = new Set(config.players);
 const bus = new EventBus();
-const record = (entry: AuditEntry | HeardEntry) => {
-  const line = JSON.stringify(entry);
-  if (auditFile) appendFileSync(auditFile, `${line}\n`, { mode: 0o600 });
-  else console.log(line);
-};
+const record: (entry: AuditEntry | HeardEntry) => void = auditLog(auditFile);
 const owed = new OwedCleanups(dataDir ? join(dataDir, "owed.json") : undefined);
 /** Pays the cleanups a player still owes from an event that could not finish. */
 const settleOwed = async (player: string) => {

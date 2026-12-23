@@ -11,6 +11,7 @@ import { parseConfig } from "../src/config.ts";
 import { DeathLog } from "../src/deaths.ts";
 import { cleanText, EventBus, followFile, parseLine } from "../src/events.ts";
 import { EventGate } from "../src/gate.ts";
+import { auditLog } from "../src/log.ts";
 import { MAX_NOTES, NotesStore } from "../src/notes.ts";
 import { OwedCleanups } from "../src/owed.ts";
 import { MAX_REMINDERS, Reminders } from "../src/reminders.ts";
@@ -663,6 +664,19 @@ test("RCON reports a wrong password and an unreachable server", async (t) => {
   const { port } = await fakeRconServer(t, "secret");
   await assert.rejects(new Rcon({ host: "127.0.0.1", port, password: "no" }).run("list"), /password was rejected/);
   await assert.rejects(new Rcon({ host: "127.0.0.1", port: 1, password: "no" }).run("list"), /ECONNREFUSED/);
+});
+
+test("the audit log goes to the output and to a file of bounded size", () => {
+  const file = join(mkdtempSync(join(tmpdir(), "gm-log-")), "audit.jsonl");
+  const printed: string[] = [];
+  const log = auditLog(file, 62, (line) => printed.push(line));
+  for (const n of [1, 2, 3, 4, 5]) log({ entry: n, text: "bawk bawk" });
+  assert.equal(printed.length, 5);
+  // Two entries fit in 62 bytes and one older file is kept, so the newest are always there.
+  const kept = `${readFileSync(`${file}.1`, "utf8")}${readFileSync(file, "utf8")}`;
+  assert.deepEqual(kept.trim().split("\n"), printed.slice(-3));
+  assert.throws(() => auditLog(join(file, "not-a-folder"), 60, (line) => printed.push(line))({ entry: 6 }));
+  assert.equal(printed.length, 5);
 });
 
 test("nothing is done in the game when it cannot be written down", async (t) => {
