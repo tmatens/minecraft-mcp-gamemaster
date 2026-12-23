@@ -14,6 +14,10 @@ services:
       CLAUDE_TOKEN_FILE: /run/secrets/claude_token
       # Set a name to follow the session and type in it from the Claude app. Needs a normal login.
       REMOTE_CONTROL: ${REMOTE_CONTROL:-}
+      START_PROMPT: You have just been started. Read your notes if you have any, say nothing in the game, and wait for the players.
+      # Set an hour (0 to 23) to start afresh once a night, when nobody is playing. TZ is your time zone.
+      RESTART_HOUR: ${RESTART_HOUR:-}
+      TZ: ${TZ:-UTC}
       HTTPS_PROXY: http://proxy:3128
       HTTP_PROXY: http://proxy:3128
       NO_PROXY: gateway,localhost,127.0.0.1
