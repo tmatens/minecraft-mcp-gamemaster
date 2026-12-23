@@ -1,0 +1,63 @@
+# The character's Claude Code session in a container, with a proxy as its only way out.
+# Use it with session.local.yml or session.tunnel.yml; see docs/session-container.md.
+services:
+  session:
+    build:
+      context: ..
+      dockerfile: session/Dockerfile
+    depends_on:
+      proxy:
+        condition: service_healthy
+    environment:
+      GAMEMASTER_URL: http://gateway:8765
+      GAMEMASTER_TOKEN_FILE: /run/secrets/gateway_token
+      CLAUDE_TOKEN_FILE: /run/secrets/claude_token
+      # Set a name to follow the session and type in it from the Claude app. Needs a normal login.
+      REMOTE_CONTROL: ${REMOTE_CONTROL:-}
+      HTTPS_PROXY: http://proxy:3128
+      HTTP_PROXY: http://proxy:3128
+      NO_PROXY: gateway,localhost,127.0.0.1
+    secrets: [gateway_token, claude_token]
+    volumes:
+      - claude-login:/claude
+      - ./persona.md:/persona/persona.md:ro
+    networks: [session]
+    read_only: true
+    tmpfs:
+      - /tmp:nosuid,nodev,noexec
+      - /home/node:uid=1000,gid=1000,mode=0700,nosuid,nodev,noexec
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    cpus: 1
+    pids_limit: 128
+    restart: unless-stopped
+
+  proxy:
+    build: ../session/proxy
+    networks: [session, internet]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    cpus: 0.25
+    pids_limit: 32
+    restart: unless-stopped
+
+networks:
+  # No route out and no address of the host on it (needs Docker 28 or later). What the session can
+  # reach is what shares this network: the proxy and the gateway.
+  session:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  internet:
+
+volumes:
+  claude-login:
+
+secrets:
+  gateway_token:
+    file: ./secrets/gateway_token
+  claude_token:
+    file: ./secrets/claude_token

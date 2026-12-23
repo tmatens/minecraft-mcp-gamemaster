@@ -1,0 +1,5 @@
+# With compose.yml and session.yml: the game, the gateway and the session on one machine.
+# Only the gateway joins the session's network, so the session cannot reach the game server.
+services:
+  gateway:
+    networks: [game, session]

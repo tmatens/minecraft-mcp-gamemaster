@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import * as z from "zod";
 import { ActionError, type Action } from "./actions.ts";
+import { PROBLEMS, type Problem } from "./attendance.ts";
 import type { EventBus, GameEvent } from "./events.ts";
 
 const MAX_BODY = 8 * 1024;
@@ -46,6 +47,8 @@ export function createGateway(options: {
   actions: Record<string, Action>;
   bus: EventBus;
   audit: (entry: AuditEntry) => void;
+  /** Told when the session reports a problem, or that it is over. */
+  onStatus?: (problem: Problem | undefined) => void;
 }): Server {
   const { actions, bus, audit } = options;
   const expected = digest(`Bearer ${options.token}`);
@@ -84,6 +87,13 @@ export function createGateway(options: {
         inputSchema: z.toJSONSchema(action.input),
       }));
       return reply(response, 200, list);
+    }
+    if (request.method === "POST" && path === "/v1/status") {
+      const status = z.strictObject({ state: z.enum(["ok", ...PROBLEMS]) }).safeParse(await readJson(request).catch(() => undefined));
+      if (!status.success) return reply(response, 422, { error: `state is one of: ok, ${PROBLEMS.join(", ")}` });
+      const { state } = status.data;
+      options.onStatus?.(state === "ok" ? undefined : state);
+      return reply(response, 200, { result: "noted" });
     }
     const name = /^\/v1\/actions\/([a-z_]+)$/.exec(path)?.[1];
     const write = (entry: AuditEntry): boolean => {

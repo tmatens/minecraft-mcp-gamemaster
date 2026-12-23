@@ -1,4 +1,7 @@
-export type Absence = "disconnected" | "silent";
+/** What a session can say about itself. A fixed list: it never sends words of its own. */
+export const PROBLEMS = ["login_missing", "login_expired", "usage_limit"] as const;
+export type Problem = (typeof PROBLEMS)[number];
+export type Absence = Problem | "disconnected" | "silent";
 
 type Options = {
   /** Sessions listening for events right now. */
@@ -21,21 +24,35 @@ export class Attendance {
   readonly #name: RegExp;
   #disconnectedSince: number | undefined;
   #calledAt: number | undefined;
-  #absent = false;
+  #problem: Problem | undefined;
+  #absent: Absence | undefined;
 
   constructor(characterName: string, options: Options) {
     this.#name = new RegExp(`(?<![a-z0-9])${characterName}(?![a-z0-9])`, "i");
     this.#options = { afterMs: 120_000, now: Date.now, ...options };
   }
 
-  /** A player wrote in chat. */
-  heard(text: string): void {
-    if (this.#name.test(text)) this.#calledAt ??= this.#options.now();
+  /** A player wrote in chat. Says whether they called the character by name. */
+  heard(text: string): boolean {
+    const called = this.#name.test(text);
+    if (called) this.#calledAt ??= this.#options.now();
+    return called;
   }
 
   /** The session did something, so somebody is there. */
   acted(): void {
     this.#calledAt = undefined;
+    this.#problem = undefined;
+  }
+
+  /** The session's own word on why it cannot play, or undefined when all is well. */
+  report(problem: Problem | undefined): void {
+    this.#problem = problem;
+  }
+
+  /** Why nobody is playing the character, once that has been noticed. */
+  get absent(): Absence | undefined {
+    return this.#absent;
   }
 
   /** Call this every half minute or so. */
@@ -44,21 +61,22 @@ export class Attendance {
     if (connected() > 0) this.#disconnectedSince = undefined;
     else this.#disconnectedSince ??= now();
     const long = (since: number | undefined) => since !== undefined && now() - since >= afterMs;
-    const why: Absence | undefined = long(this.#disconnectedSince) ? "disconnected" : long(this.#calledAt) ? "silent" : undefined;
+    const why: Absence | undefined = this.#problem ?? (long(this.#disconnectedSince) ? "disconnected" : long(this.#calledAt) ? "silent" : undefined);
     if (!why) {
       if (this.#absent && this.#calledAt === undefined) {
-        this.#absent = false;
+        this.#absent = undefined;
         onBack();
       }
       return;
     }
-    if (this.#absent) return;
+    // A known problem is worth saying even after "nobody is there": it tells the owner what to do.
+    if (this.#absent && (why === this.#absent || why !== this.#problem)) return;
     if (!(await anyoneOnline())) {
       // An empty server needs nobody, and an unanswered call from before does not count later.
       this.#calledAt = undefined;
       return;
     }
-    this.#absent = true;
+    this.#absent = why;
     onAbsent(why);
   }
 }

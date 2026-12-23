@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-import { createActions, settle, spoken } from "./actions.ts";
+import { createActions, RateLimiter, settle, spoken } from "./actions.ts";
 import { join } from "node:path";
-import { Attendance } from "./attendance.ts";
+import { Attendance, type Absence } from "./attendance.ts";
 import { setTimeout as sleep } from "node:timers/promises";
 import { loadConfig, readSecret, requireEnv } from "./config.ts";
 import { DeathLog, parseDeathLocation } from "./deaths.ts";
@@ -65,7 +65,15 @@ const watch = new EventWatch();
 const announce = (player: string, text: string) => pass({ type: "result", player, text });
 const ownNames = namesInEvents(config.events);
 
-const { name: characterName, colour, away_message: awayMessage } = config.character;
+const { name: characterName, colour, away_message: awayMessage, problem_messages: problemMessages } = config.character;
+const awayLimit = new RateLimiter();
+/** Tells the players why nobody answers. At most once in five minutes, however often they call. */
+const sayAway = (why: Absence) => {
+  const words = why === "disconnected" || why === "silent" ? awayMessage : problemMessages[why];
+  if (!words || !awayLimit.take(`away:${why}`, 1, 300_000)) return;
+  const text = JSON.stringify([{ text: `<${characterName}> `, color: colour }, { text: spoken(words), color: "gray" }]);
+  rcon.run(`tellraw @a ${text}`).catch((error: Error) => console.error("cannot say the away message:", error.message));
+};
 const attendance = new Attendance(characterName, {
   connected: () => bus.listeners,
   anyoneOnline: async () => {
@@ -75,9 +83,7 @@ const attendance = new Attendance(characterName, {
   onAbsent: (why) => {
     // One fixed line that a log monitor can alert on. It names no player.
     console.error(`CHARACTER_ABSENT sev=warn reason=${why}`);
-    if (!awayMessage) return;
-    const text = JSON.stringify([{ text: `<${characterName}> `, color: colour }, { text: spoken(awayMessage), color: "gray" }]);
-    rcon.run(`tellraw @a ${text}`).catch((error: Error) => console.error("cannot say the away message:", error.message));
+    sayAway(why);
   },
   onBack: () => console.error("CHARACTER_BACK sev=info"),
 });
@@ -90,7 +96,7 @@ const stopFollowing = followFile(
   (line) => {
     const event = parseLine(line, players, ownNames);
     if (!event) return;
-    if (event.type === "chat") attendance.heard(event.text);
+    if (event.type === "chat" && attendance.heard(event.text) && attendance.absent) sayAway(attendance.absent);
     if (event.type === "death") watch.note(event.player, "died");
     if (event.type === "leave") watch.note(event.player, "left the game");
     if (event.type === "death") {
@@ -115,6 +121,10 @@ const server = createGateway({
   token: readSecret(requireEnv("GAMEMASTER_TOKEN_FILE"), 32),
   actions: createActions(config, rcon, { notes, deaths, reminders, owed, watch, announce }),
   bus,
+  onStatus: (problem) => {
+    attendance.report(problem);
+    if (problem) attendance.check().catch((error: Error) => console.error("cannot check attendance:", error.message));
+  },
   audit: (entry) => {
     attendance.acted();
     record(entry);

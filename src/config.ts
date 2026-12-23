@@ -94,6 +94,17 @@ export const configSchema = z.strictObject({
     colour: colour.default("yellow"),
     /** Said once in game chat when a player is online and nobody has been playing the character for two minutes. */
     away_message: z.string().min(1).max(200).optional(),
+    /**
+     * Said in game chat when the session reports that it cannot reach Claude, with what the owner
+     * should do about it. Everybody on the server reads these, so keep passwords and addresses out.
+     */
+    problem_messages: z
+      .strictObject({
+        login_missing: z.string().min(1).max(200).default("I am not signed in to Claude yet. Server owner: run \"claude /login\" where my session runs."),
+        login_expired: z.string().min(1).max(200).default("My Claude login has expired. Server owner: run \"claude /login\" where my session runs."),
+        usage_limit: z.string().min(1).max(200).default("My owner's Claude usage limit is reached. I will be back when it resets."),
+      })
+      .prefault({}),
   }),
   /** Only these players are heard, and only these can be acted on. */
   players: z.array(playerName).min(1).max(50),

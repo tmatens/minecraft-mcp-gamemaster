@@ -4,3 +4,6 @@
 !tsconfig.json
 !tsconfig.build.json
 !src
+!examples/play.sh
+!examples/persona.md
+!session

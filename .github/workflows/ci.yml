@@ -29,6 +29,11 @@ jobs:
       - run: npm test
       - run: npm audit --audit-level=high
       - run: docker build -t gateway .
+      - run: docker build -t session -f session/Dockerfile .
+      - run: docker build -t proxy session/proxy
+      - run: docker build -t tunnel session/tunnel
+      # The session's own guard rails: no tool of its own, and settings it cannot change.
+      - run: docker run --rm --entrypoint sh session -c 'claude --version && test ! -w /etc/claude-code/managed-settings.json && test ! -w /app'
 
   secrets:
     runs-on: ubuntu-24.04

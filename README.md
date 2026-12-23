@@ -105,6 +105,10 @@ If Claude Code runs on a different computer, leave the gateway's port on `127.0.
 ssh -N -L 8765:127.0.0.1:8765 your-server
 ```
 
+## Run the session in a container (optional)
+
+Step 5 runs Claude Code straight on your computer. You can put it in a container instead, where it can reach the gateway and Claude and nothing else, and follow it from your phone. See [docs/session-container.md](docs/session-container.md).
+
 ## Make it your own character
 
 Two files define the character, and neither is code:
