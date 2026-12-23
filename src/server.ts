@@ -11,7 +11,8 @@ export type AuditEntry = {
   time: string;
   action: string;
   input: unknown;
-  outcome: "ok" | "refused" | "error";
+  /** "asked" is written before the action runs, so the log shows what was started even if nothing comes back. */
+  outcome: "asked" | "ok" | "refused" | "error";
   detail: string;
 };
 
@@ -85,17 +86,33 @@ export function createGateway(options: {
       return reply(response, 200, list);
     }
     const name = /^\/v1\/actions\/([a-z_]+)$/.exec(path)?.[1];
+    const write = (entry: AuditEntry): boolean => {
+      try {
+        audit(entry);
+        return true;
+      } catch (error) {
+        console.error("cannot write the audit log:", (error as Error).message);
+        return false;
+      }
+    };
     if (request.method !== "POST" || !name || !Object.hasOwn(actions, name)) {
+      // Somebody with the token asking for an action that does not exist is worth a line.
+      const asked = `${request.method} ${path}`.replace(/[^\x20-\x7e]/g, "?").slice(0, 80);
+      write({ time: new Date().toISOString(), action: asked, input: undefined, outcome: "refused", detail: "no such action" });
       return reply(response, 404, { error: "not found" });
     }
 
     let input: unknown;
     const finish = (outcome: AuditEntry["outcome"], status: number, detail: string) => {
-      audit({ time: new Date().toISOString(), action: name, input, outcome, detail });
+      write({ time: new Date().toISOString(), action: name, input, outcome, detail });
       reply(response, status, outcome === "ok" ? { result: detail } : { error: detail });
     };
     try {
       input = await readJson(request);
+      // Nothing happens in the game unless it can be written down first.
+      if (!write({ time: new Date().toISOString(), action: name, input, outcome: "asked", detail: "" })) {
+        return reply(response, 503, { error: "the audit log cannot be written, so nothing was done" });
+      }
       finish("ok", 200, await actions[name]!.run(input));
     } catch (error) {
       if (error instanceof ActionError) return finish("refused", 422, error.message);

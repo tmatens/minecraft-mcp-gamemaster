@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 import { appendFileSync } from "node:fs";
-import { createActions } from "./actions.ts";
+import { createActions, settle } from "./actions.ts";
 import { join } from "node:path";
 import { loadConfig, readSecret, requireEnv } from "./config.ts";
 import { DeathLog, parseDeathLocation } from "./deaths.ts";
-import { EventBus, followFile, parseLine } from "./events.ts";
+import { EventBus, followFile, parseLine, type ParsedEvent } from "./events.ts";
 import { EventGate } from "./gate.ts";
 import { NotesStore } from "./notes.ts";
+import { OwedCleanups } from "./owed.ts";
 import { Rcon } from "./rcon.ts";
+import { Reminders } from "./reminders.ts";
 import { createGateway, type AuditEntry, type HeardEntry } from "./server.ts";
 
 const config = loadConfig(requireEnv("GAMEMASTER_CONFIG"));
@@ -28,7 +30,29 @@ const record = (entry: AuditEntry | HeardEntry) => {
   if (auditFile) appendFileSync(auditFile, `${line}\n`, { mode: 0o600 });
   else console.log(line);
 };
+const owed = new OwedCleanups(dataDir ? join(dataDir, "owed.json") : undefined);
+/** Pays the cleanups a player still owes from an event that could not finish. */
+const settleOwed = async (player: string) => {
+  for (const debt of owed.for(player)) {
+    const done = await settle(rcon, debt, owed).catch(() => false);
+    console.error(`cleanup of ${debt.event} for ${player}: ${done ? "done" : "still owed"}`);
+  }
+};
 const gate = new EventGate(config.limits);
+
+/** Everything that reaches the session goes through here: logged, and limited. */
+const pass = (event: ParsedEvent) => {
+  const heard = { time: new Date().toISOString(), heard: event.type, player: event.player, text: event.text };
+  try {
+    if (!gate.allows(event)) return record({ ...heard, dropped: true });
+    record(heard);
+  } catch (error) {
+    // What cannot be written down is not passed on.
+    return console.error("cannot write the audit log:", (error as Error).message);
+  }
+  bus.publish(event);
+};
+const reminders = new Reminders((text) => pass({ type: "reminder", player: "", text }));
 
 const stopFollowing = followFile(
   requireEnv("MINECRAFT_LOG"),
@@ -45,10 +69,9 @@ const stopFollowing = followFile(
         })
         .catch((error: Error) => console.error("cannot record a death:", error.message));
     }
-    const heard = { time: new Date().toISOString(), heard: event.type, player: event.player, text: event.text };
-    if (!gate.allows(event)) return record({ ...heard, dropped: true });
-    record(heard);
-    bus.publish(event);
+    pass(event);
+    // A moment after they arrive, so the player is really in the world.
+    if (event.type === "join" && owed.for(event.player).length > 0) setTimeout(() => void settleOwed(event.player), 3000);
   },
   500,
   (error) => console.error("cannot read the game log:", error.message),
@@ -56,7 +79,7 @@ const stopFollowing = followFile(
 
 const server = createGateway({
   token: readSecret(requireEnv("GAMEMASTER_TOKEN_FILE"), 32),
-  actions: createActions(config, rcon, { notes, deaths }),
+  actions: createActions(config, rcon, { notes, deaths, reminders, owed }),
   bus,
   audit: record,
 });
@@ -64,10 +87,13 @@ const server = createGateway({
 const host = process.env["GAMEMASTER_HOST"] ?? "127.0.0.1";
 const port = Number(process.env["GAMEMASTER_PORT"] ?? 8765);
 server.listen(port, host, () => console.error(`gateway listening on ${host}:${port}`));
+// After a restart, pay what is owed for anybody who is already playing.
+setTimeout(() => owed.players().forEach((player) => void settleOwed(player)), 5000).unref();
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => {
     stopFollowing();
+    reminders.close();
     rcon.close();
     server.close();
     server.closeAllConnections();

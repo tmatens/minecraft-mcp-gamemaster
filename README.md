@@ -16,7 +16,7 @@ Players talk to the character in normal chat. Claude hears it within about a sec
 | Move | to a named place, to another player, or back to where the player died |
 | Reward | give an approved item, give experience levels, run an event you scripted |
 | World | change the time of day or the weather |
-| Remember | keep short notes, so promises and tasks last from one session to the next |
+| Remember | keep short notes, so promises and tasks last from one session to the next; set a reminder, so it can count down or come back to something later |
 
 Sounds, particles, effects, items, places and events come from lists in your config. An action with an empty list, or one you left switched off, does not exist for the character.
 
@@ -31,9 +31,9 @@ Minecraft server <-- RCON --- gateway <-- HTTP + token --- channel <-- stdio ---
 
 - The **gateway** runs beside the game server. It holds the RCON password, checks every request against your config, applies the limits, and writes an audit line for each action.
 - The **channel** is an MCP server that Claude Code starts. It pushes chat, joins, leaves and deaths into the session, and passes tool calls to the gateway.
-- **`examples/play.sh`** starts Claude Code with only these tools: no shell, no files, no web and no other MCP servers. It also leaves out your personal instruction files and saved notes.
+- **`examples/play.sh`** starts Claude Code with only these tools: no shell, no files, no web and no other MCP servers, including the connectors of your Claude account. It also leaves out your personal instruction files and saved notes. To check, ask the session to list every tool it has: all of them should be the actions above.
 
-No plugin is needed on the game server. It reads the normal log of a vanilla-style or Paper server.
+No plugin is needed on the game server. It reads the normal log of a vanilla-style, Paper or Purpur server.
 
 ## Why it is split this way
 
@@ -82,11 +82,11 @@ The persona only shapes how the character talks and what it chooses to do. What 
 | `players` | The only players who are heard or acted on |
 | `places` | Named landing spots. A move is refused if the spot is blocked or has no floor |
 | `items` | Approved items, and the most per gift |
-| `events` | Scripts you wrote. `{player}` is the chosen player. `numbers` are whole numbers the character may pick inside your range, used as `{name}` or as a step's `times`, so one event can be scaled for different players. `cleanup` always runs. Use them for anything special: a prize with enchantments, levels, a small show |
+| `events` | Scripts you wrote. `{player}` is the chosen player. `numbers` are whole numbers the character may pick inside your range, used as `{name}` or as a step's `times`, so one event can be scaled for different players. `cleanup` runs even when a step fails. If the player has left or the server does not answer, the cleanup stays owed and runs when that player is next online. While an event runs, its player cannot be moved. Use them for anything special: a prize with enchantments, levels, a small show |
 | `effects` | Effects it may give, each with the longest time and the strength |
 | `sounds`, `particles` | Sounds it may play and particles it may show |
 | `world` | Whether it may change the time of day and the weather. Both are off unless you turn them on |
-| `never_say` | Words or phrases the character must not say. Links and email addresses are always refused |
+| `never_say` | Words or phrases the character must not say. Anything that looks like a link, a server address or an email address is refused too |
 | `limits` | Actions per minute; gifts, heals, moves, effects and rescues per player per hour; world changes and searches per hour; experience levels per gift (0 turns that off). Also how many chat lines and other events reach the session each minute, per player and in total; the rest are dropped, which caps what a flood of chat can cost you |
 
 Commands inside `events` run with full server rights. Review them like code.
@@ -102,11 +102,11 @@ The gateway is configured with environment variables:
 | `RCON_HOST`, `RCON_PORT` | `127.0.0.1`, `25575` |
 | `GAMEMASTER_HOST`, `GAMEMASTER_PORT` | `127.0.0.1`, `8765` |
 | `GAMEMASTER_AUDIT_FILE` | standard output. One line for everything the session heard and for every action, so it reads as a transcript |
-| `GAMEMASTER_DATA_DIR` | not set: the character has no notes, and death spots are forgotten when the gateway restarts |
+| `GAMEMASTER_DATA_DIR` | not set: the character has no notes, and death spots and owed event cleanups are forgotten when the gateway restarts |
 
 ## What the character hears
 
-Chat, joins, leaves, deaths and advancements of the players in the config. When somebody else joins or leaves, the session is told that an unlisted player did, without the name, and nothing they type is passed on.
+Public chat, joins, leaves, deaths and advancements of the players in the config. It does not hear commands, private messages, `/me`, or chat that a plugin keeps to a group. When somebody else joins or leaves, the session is told that an unlisted player did, without the name, and nothing they type is passed on. A death message keeps only the game's own words and the names of listed players; the name of anything else that killed them, or of the weapon, is shown as `(a name)`, because anyone can choose those.
 
 ## Reading what happened
 

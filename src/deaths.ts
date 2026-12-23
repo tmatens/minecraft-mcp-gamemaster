@@ -35,7 +35,8 @@ export class DeathLog {
   }
 
   list(player: string): readonly Death[] {
-    return this.#deaths[player] ?? [];
+    // A player may be called "constructor"; only what was stored counts.
+    return Object.hasOwn(this.#deaths, player) ? this.#deaths[player]! : [];
   }
 
   add(player: string, where: Omit<Death, "time">): void {
