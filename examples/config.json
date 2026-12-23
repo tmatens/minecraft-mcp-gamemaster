@@ -1,19 +1,41 @@
 {
-  "character": { "name": "Pip", "colour": "yellow" },
-  "players": ["Alex_Test", "Robin_Test"],
+  "character": {
+    "name": "Pip",
+    "colour": "yellow"
+  },
+  "players": [
+    "Alex_Test",
+    "Robin_Test"
+  ],
   "places": {
-    "home": { "dimension": "minecraft:overworld", "x": 0, "y": 100, "z": 0 }
+    "home": {
+      "dimension": "minecraft:overworld",
+      "x": 0,
+      "y": 100,
+      "z": 0
+    }
   },
   "items": {
     "minecraft:bread": 16,
     "minecraft:golden_apple": 2
   },
   "effects": {
-    "minecraft:glowing": { "max_seconds": 120 },
-    "minecraft:night_vision": { "max_seconds": 300 },
-    "minecraft:slow_falling": { "max_seconds": 60 },
-    "minecraft:fire_resistance": { "max_seconds": 120 },
-    "minecraft:speed": { "max_seconds": 60, "level": 2 }
+    "minecraft:glowing": {
+      "max_seconds": 120
+    },
+    "minecraft:night_vision": {
+      "max_seconds": 300
+    },
+    "minecraft:slow_falling": {
+      "max_seconds": 60
+    },
+    "minecraft:fire_resistance": {
+      "max_seconds": 120
+    },
+    "minecraft:speed": {
+      "max_seconds": 60,
+      "level": 2
+    }
   },
   "sounds": [
     "minecraft:ui.toast.challenge_complete",
@@ -21,46 +43,93 @@
     "minecraft:entity.chicken.ambient",
     "minecraft:block.note_block.bell"
   ],
-  "particles": ["minecraft:heart", "minecraft:totem_of_undying", "minecraft:snowflake", "minecraft:end_rod"],
-  "world": { "time": true, "weather": true },
+  "particles": [
+    "minecraft:heart",
+    "minecraft:totem_of_undying",
+    "minecraft:snowflake",
+    "minecraft:end_rod"
+  ],
+  "world": {
+    "time": true,
+    "weather": true
+  },
   "events": {
     "chicken_party": {
       "description": "Harmless chickens dance around the player for a few seconds. Fewer for a calm moment, more for a celebration.",
-      "numbers": { "chickens": { "min": 1, "max": 12 } },
+      "numbers": {
+        "chickens": {
+          "min": 1,
+          "max": 12
+        }
+      },
       "steps": [
-        { "command": "title {player} title {\"text\":\"CHICKEN PARTY\",\"color\":\"gold\"}" },
+        {
+          "command": "title {player} title {\"text\":\"CHICKEN PARTY\",\"color\":\"gold\"}"
+        },
         {
           "command": "execute at {player} run summon minecraft:chicken ~ ~1 ~ {Tags:[\"gm_party\"],DeathLootTable:\"minecraft:empty\"}",
           "times": "chickens"
         },
-        { "wait_ms": 5000 }
+        {
+          "wait_ms": 5000
+        }
       ],
-      "cleanup": ["kill @e[tag=gm_party]"],
+      "cleanup": [
+        "kill @e[tag=gm_party]"
+      ],
       "cooldown_s": 300
     },
     "zombie_drill": {
       "description": "A practice fight: slow zombies appear near the player and vanish after a minute. Pick fewer for a younger player.",
-      "numbers": { "zombies": { "min": 1, "max": 6 } },
+      "numbers": {
+        "zombies": {
+          "min": 1,
+          "max": 6
+        }
+      },
       "steps": [
-        { "command": "title {player} title {\"text\":\"ZOMBIE DRILL\",\"color\":\"red\"}" },
-        { "command": "effect give {player} minecraft:resistance 60 1 true" },
+        {
+          "command": "title {player} title {\"text\":\"ZOMBIE DRILL\",\"color\":\"red\"}"
+        },
+        {
+          "command": "effect give {player} minecraft:resistance 60 1 true"
+        },
         {
           "command": "execute at {player} run summon minecraft:zombie ~ ~ ~ {Tags:[\"gm_drill\"],DeathLootTable:\"minecraft:empty\",attributes:[{id:\"minecraft:movement_speed\",base:0.15d}]}",
           "times": "zombies"
         },
-        { "wait_ms": 10000 },
-        { "wait_ms": 10000 },
-        { "wait_ms": 10000 },
-        { "wait_ms": 10000 },
-        { "wait_ms": 10000 },
-        { "wait_ms": 10000 }
+        {
+          "wait_ms": 10000
+        },
+        {
+          "wait_ms": 10000
+        },
+        {
+          "wait_ms": 10000
+        },
+        {
+          "wait_ms": 10000
+        },
+        {
+          "wait_ms": 10000
+        },
+        {
+          "wait_ms": 10000
+        }
       ],
-      "cleanup": ["kill @e[tag=gm_drill]"],
+      "cleanup": [
+        "kill @e[tag=gm_drill]"
+      ],
       "cooldown_s": 600
     },
     "fireworks": {
       "description": "Fireworks go up around the player, for a celebration.",
-      "numbers": { "rockets": { "min": 1, "max": 8 } },
+      "numbers": {
+        "rockets": {
+          "min": 1,
+          "max": 8
+        }
+      },
       "steps": [
         {
           "command": "execute at {player} run summon minecraft:firework_rocket ~ ~1 ~ {LifeTime:20,FireworksItem:{id:\"minecraft:firework_rocket\",count:1,components:{\"minecraft:fireworks\":{flight_duration:1,explosions:[{shape:\"large_ball\",colors:[I;16711680,16776960]}]}}}}",
@@ -72,12 +141,22 @@
     "tiny_time": {
       "description": "The player shrinks to half size for half a minute, then grows back.",
       "steps": [
-        { "command": "attribute {player} minecraft:scale base set 0.5" },
-        { "wait_ms": 10000 },
-        { "wait_ms": 10000 },
-        { "wait_ms": 10000 }
+        {
+          "command": "attribute {player} minecraft:scale base set 0.5"
+        },
+        {
+          "wait_ms": 10000
+        },
+        {
+          "wait_ms": 10000
+        },
+        {
+          "wait_ms": 10000
+        }
       ],
-      "cleanup": ["attribute {player} minecraft:scale base set 1"],
+      "cleanup": [
+        "attribute {player} minecraft:scale base set 1"
+      ],
       "cooldown_s": 600
     },
     "boss_fight": {
@@ -103,17 +182,14 @@
           "command": "execute at {player} run summon minecraft:marker ~ ~ ~ {Tags:[\"gm_ring\"]}"
         },
         {
-          "command": "execute at {player} run summon minecraft:zombie ~ ~ ~ {Tags:[\"gm_boss\"],CustomName:\"The Coop Crusher\",Glowing:1b,Health:{health}f,equipment:{head:{id:\"minecraft:leather_helmet\",count:1}},drop_chances:{head:0f},DeathLootTable:\"minecraft:empty\",attributes:[{id:\"minecraft:max_health\",base:{health}},{id:\"minecraft:scale\",base:1.5}]}"
+          "command": "execute at {player} run summon minecraft:zombie ~ ~ ~ {PersistenceRequired:1b,Tags:[\"gm_boss\"],CustomName:\"The Coop Crusher\",Glowing:1b,Health:{health}f,equipment:{head:{id:\"minecraft:leather_helmet\",count:1}},drop_chances:{head:0f},DeathLootTable:\"minecraft:empty\",attributes:[{id:\"minecraft:max_health\",base:{health}},{id:\"minecraft:scale\",base:1.5}]}"
         },
         {
-          "command": "execute at {player} run summon minecraft:zombie ~ ~ ~ {Tags:[\"gm_boss\"],DeathLootTable:\"minecraft:empty\"}",
+          "command": "execute at {player} run summon minecraft:zombie ~ ~ ~ {PersistenceRequired:1b,Tags:[\"gm_boss\"],DeathLootTable:\"minecraft:empty\"}",
           "times": "guards"
         },
         {
-          "wait_ms": 10000
-        },
-        {
-          "check": "execute at {player} if entity @e[type=minecraft:marker,tag=gm_ring,distance=..60]",
+          "check": "execute at {player} if entity @e[type=minecraft:marker,tag=gm_ring,distance=..32]",
           "as": "stayed",
           "end_event_if": "none"
         },
@@ -126,144 +202,37 @@
           "wait_ms": 10000
         },
         {
-          "check": "execute at {player} if entity @e[type=minecraft:marker,tag=gm_ring,distance=..60]",
-          "as": "stayed",
-          "end_event_if": "none"
-        },
-        {
-          "check": "execute if entity @e[tag=gm_boss]",
-          "as": "left",
-          "end_event_if": "none"
+          "wait_ms": 10000
         },
         {
           "wait_ms": 10000
         },
         {
-          "check": "execute at {player} if entity @e[type=minecraft:marker,tag=gm_ring,distance=..60]",
-          "as": "stayed",
-          "end_event_if": "none"
-        },
-        {
-          "check": "execute if entity @e[tag=gm_boss]",
-          "as": "left",
-          "end_event_if": "none"
+          "wait_ms": 10000
         },
         {
           "wait_ms": 10000
         },
         {
-          "check": "execute at {player} if entity @e[type=minecraft:marker,tag=gm_ring,distance=..60]",
-          "as": "stayed",
-          "end_event_if": "none"
-        },
-        {
-          "check": "execute if entity @e[tag=gm_boss]",
-          "as": "left",
-          "end_event_if": "none"
+          "wait_ms": 10000
         },
         {
           "wait_ms": 10000
         },
         {
-          "check": "execute at {player} if entity @e[type=minecraft:marker,tag=gm_ring,distance=..60]",
-          "as": "stayed",
-          "end_event_if": "none"
-        },
-        {
-          "check": "execute if entity @e[tag=gm_boss]",
-          "as": "left",
-          "end_event_if": "none"
+          "wait_ms": 10000
         },
         {
           "wait_ms": 10000
         },
         {
-          "check": "execute at {player} if entity @e[type=minecraft:marker,tag=gm_ring,distance=..60]",
-          "as": "stayed",
-          "end_event_if": "none"
-        },
-        {
-          "check": "execute if entity @e[tag=gm_boss]",
-          "as": "left",
-          "end_event_if": "none"
+          "wait_ms": 10000
         },
         {
           "wait_ms": 10000
         },
         {
-          "check": "execute at {player} if entity @e[type=minecraft:marker,tag=gm_ring,distance=..60]",
-          "as": "stayed",
-          "end_event_if": "none"
-        },
-        {
-          "check": "execute if entity @e[tag=gm_boss]",
-          "as": "left",
-          "end_event_if": "none"
-        },
-        {
           "wait_ms": 10000
-        },
-        {
-          "check": "execute at {player} if entity @e[type=minecraft:marker,tag=gm_ring,distance=..60]",
-          "as": "stayed",
-          "end_event_if": "none"
-        },
-        {
-          "check": "execute if entity @e[tag=gm_boss]",
-          "as": "left",
-          "end_event_if": "none"
-        },
-        {
-          "wait_ms": 10000
-        },
-        {
-          "check": "execute at {player} if entity @e[type=minecraft:marker,tag=gm_ring,distance=..60]",
-          "as": "stayed",
-          "end_event_if": "none"
-        },
-        {
-          "check": "execute if entity @e[tag=gm_boss]",
-          "as": "left",
-          "end_event_if": "none"
-        },
-        {
-          "wait_ms": 10000
-        },
-        {
-          "check": "execute at {player} if entity @e[type=minecraft:marker,tag=gm_ring,distance=..60]",
-          "as": "stayed",
-          "end_event_if": "none"
-        },
-        {
-          "check": "execute if entity @e[tag=gm_boss]",
-          "as": "left",
-          "end_event_if": "none"
-        },
-        {
-          "wait_ms": 10000
-        },
-        {
-          "check": "execute at {player} if entity @e[type=minecraft:marker,tag=gm_ring,distance=..60]",
-          "as": "stayed",
-          "end_event_if": "none"
-        },
-        {
-          "check": "execute if entity @e[tag=gm_boss]",
-          "as": "left",
-          "end_event_if": "none"
-        },
-        {
-          "wait_ms": 10000
-        },
-        {
-          "check": "execute at {player} if entity @e[type=minecraft:marker,tag=gm_ring,distance=..60]",
-          "as": "stayed",
-          "end_event_if": "none"
-        },
-        {
-          "check": "execute if entity @e[tag=gm_boss]",
-          "as": "left",
-          "end_event_if": "none"
         }
       ],
       "cleanup": [
@@ -275,8 +244,12 @@
     "soft_landing_boots": {
       "description": "A prize for a finished task: boots enchanted with Feather Falling II, and three levels.",
       "steps": [
-        { "command": "give {player} minecraft:leather_boots[minecraft:enchantments={\"minecraft:feather_falling\":2}] 1" },
-        { "command": "experience add {player} 3 levels" }
+        {
+          "command": "give {player} minecraft:leather_boots[minecraft:enchantments={\"minecraft:feather_falling\":2}] 1"
+        },
+        {
+          "command": "experience add {player} 3 levels"
+        }
       ],
       "cooldown_s": 3600
     }
