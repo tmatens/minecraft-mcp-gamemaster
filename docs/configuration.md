@@ -1,0 +1,64 @@
+# Configuration
+
+[`examples/config.json`](../examples/config.json) shows everything. Unknown keys are an error.
+
+| Key | Meaning |
+|---|---|
+| `character` | Name and chat colour, and optionally `away_message`: said once in game chat when nobody has been playing the character for two minutes |
+| `players` | The only players who are heard or acted on |
+| `places` | Named landing spots. A move is refused if the spot is blocked or has no floor |
+| `items` | Approved items, and the most per gift |
+| `events` | Scripts you wrote, such as a boss fight or a prize. See [Events](#events) |
+| `effects` | Effects it may give, each with the longest time and the strength |
+| `sounds`, `particles` | Sounds it may play and particles it may show |
+| `world` | Whether it may change the time of day and the weather. Both are off unless you turn them on |
+| `never_say` | Words or phrases the character must not say. Anything that looks like a link, a server address or an email address is refused too |
+| `limits` | Actions per minute; gifts, heals, moves, effects and rescues per player per hour; world changes and searches per hour; experience levels per gift (0 turns that off). Also how many chat lines and other events reach the session each minute, per player and in total; the rest are dropped, which caps what a flood of chat can cost you |
+
+## Events
+
+An event is a list of steps the character can start by name. The commands in it run with full server rights, so review them like code. The boss fight in [`examples/config.json`](../examples/config.json) shows everything below.
+
+**Steps**
+
+- `command` runs a game command. `{player}` is the chosen player. `times` repeats it.
+- `wait_ms` waits, up to ten seconds per step.
+- `check` asks the game a yes-or-no question (`execute if ...`). The character is told only the count, under the name in `as`. `end_event_if` ends the event when the count is zero (`none`) or not (`some`).
+
+**Numbers.** `numbers` are whole numbers the character may pick inside your range, used as `{name}` or as a step's `times`. One event can then be easy for a younger player and hard for an older one.
+
+**Long events.** An event with more than ten seconds of waiting runs in the background, and the character is told how it ended. Every check it has reached is asked again every two seconds while it waits. The event stops, and is not reported as won, when its player dies or leaves. This needs the game's death messages to be on.
+
+**Cleanup.** `cleanup` runs before the first step and at the end, even when a step fails. If the player has left or the server does not answer, the cleanup stays owed and runs when that player is next online.
+
+**While an event runs,** its player cannot be moved, and `shoo_monsters` is refused because it would take the boss too.
+
+**Writing a fight**
+
+- Summon mobs at the player's own position (`~ ~ ~`). A spot a few blocks away can be inside a wall, where the mob suffocates.
+- Give them `PersistenceRequired:1b`. The game removes other monsters when nobody is near, and an empty arena looks like a win.
+- Check that the player stayed as well, as the example does with a marker.
+- A count cannot tell who beat the boss, so a friend's help counts.
+
+## Environment variables
+
+The gateway is configured with environment variables:
+
+| Variable | Default |
+|---|---|
+| `GAMEMASTER_CONFIG` | required |
+| `GAMEMASTER_TOKEN_FILE` | required, 32 characters or more |
+| `RCON_PASSWORD_FILE` | required |
+| `MINECRAFT_LOG` | required, path to `latest.log` |
+| `RCON_HOST`, `RCON_PORT` | `127.0.0.1`, `25575` |
+| `GAMEMASTER_HOST`, `GAMEMASTER_PORT` | `127.0.0.1`, `8765` |
+| `GAMEMASTER_AUDIT_FILE` | standard output only. With a file, the log goes to both, so it outlives the container; the file is limited to 20 MB, plus one older file. One line for everything the session heard and for every action, so it reads as a transcript |
+| `GAMEMASTER_DATA_DIR` | not set: the character has no notes, and death spots and owed event cleanups are forgotten when the gateway restarts |
+
+## Hearing about it when the character goes quiet
+
+If a player is online and no session is connected for two minutes, or a player calls the character by name and nothing comes back for two minutes, the gateway writes `CHARACTER_ABSENT sev=warn reason=disconnected` (or `reason=silent`) to its log, and `CHARACTER_BACK sev=info` when it is over. Point your log alerts at that line to hear about it before the children do.
+
+## What the character hears
+
+Public chat, joins, leaves, deaths and advancements of the players in the config. It does not hear commands, private messages, `/me`, or chat that a plugin keeps to a group. When somebody else joins or leaves, the session is told that an unlisted player did, without the name, and nothing they type is passed on. A death message keeps only the game's own words and the names of listed players; the name of anything else that killed them, or of the weapon, is shown as `(a name)`, because anyone can choose those.
