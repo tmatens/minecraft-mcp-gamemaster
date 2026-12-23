@@ -27,8 +27,11 @@ node -e '
   fs.writeFileSync(file, JSON.stringify(state), { mode: 0o600 });
 ' "$CLAUDE_CONFIG_DIR" "$HOME/.local/state/gamemaster" /app
 
+# "fresh": a session was started and has not been told anything. "ready": it has its tools.
+GAMEMASTER_READY_FILE=$HOME/ready
+export GAMEMASTER_READY_FILE
 tmux new-session -d -s character -x 160 -y 50 \
-  "while true; do /app/examples/play.sh '$persona'; echo; echo 'The session ended. It starts again in 30 seconds.'; sleep 30; done"
+  "while true; do rm -f ~/ready; touch ~/fresh; /app/examples/play.sh '$persona'; echo; echo 'The session ended. It starts again in 30 seconds.'; sleep 30; done"
 
 node /app/session/status.mjs &
 
@@ -42,5 +45,14 @@ while tmux has-session -t character 2>/dev/null; do
   case $screen in
     *"I am using this for local development"*[Ee]"nter to confirm"*) tmux send-keys -t character Enter ;;
   esac
+  # What START_PROMPT says, typed as the owner would. Not before the tools are there: a session that
+  # is told to read its notes without them concludes that it has none.
+  if [ -n "${START_PROMPT:-}" ] && [ -e "$HOME/fresh" ] && [ -e "$GAMEMASTER_READY_FILE" ]; then
+    rm -f "$HOME/fresh"
+    sleep 4
+    tmux send-keys -t character -l "$START_PROMPT"
+    sleep 1
+    tmux send-keys -t character Enter
+  fi
   sleep 2 & wait $!
 done

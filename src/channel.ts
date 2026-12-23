@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { writeFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -32,7 +33,11 @@ const mcp = new Server(
 mcp.setRequestHandler(ListToolsRequestSchema, async () => {
   const response = await fetch(new URL("/v1/actions", base), { headers, signal: AbortSignal.timeout(10_000) });
   if (!response.ok) throw new Error(`gateway answered ${response.status}`);
-  return { tools: (await response.json()) as any[] };
+  const tools = (await response.json()) as any[];
+  // Tells whatever started the session that it has its tools now.
+  const ready = process.env["GAMEMASTER_READY_FILE"];
+  if (ready) await writeFile(ready, "").catch((error: Error) => console.error("cannot write the ready file:", error.message));
+  return { tools };
 });
 
 mcp.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
