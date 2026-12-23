@@ -3,7 +3,7 @@ import { open, stat } from "node:fs/promises";
 export type GameEvent = {
   id: number;
   time: string;
-  type: "chat" | "join" | "leave" | "death";
+  type: "chat" | "join" | "leave" | "death" | "advancement" | "stranger";
   player: string;
   text: string;
 };
@@ -14,6 +14,8 @@ const CHAT = /^(?:\[Not Secure\] )?<([A-Za-z0-9_]{1,16})> (.*)$/;
 const PRESENCE = /^([A-Za-z0-9_]{1,16}) (joined|left) the game$/;
 const DEATH =
   /^([A-Za-z0-9_]{1,16}) ((?:was|died|drowned|fell|blew|burned|went|walked|tried|hit|starved|suffocated|froze|withered|experienced|discovered|didn't|left the confines)\b.*)$/;
+const ADVANCEMENT =
+  /^([A-Za-z0-9_]{1,16}) has ((?:made the advancement|completed the challenge|reached the goal) \[.{1,100}\])$/;
 const FORMATTING = /\u001b\[[0-9;]*m|\u00a7./g;
 const MAX_TEXT = 500;
 
@@ -38,9 +40,17 @@ export function parseLine(line: string, players: ReadonlySet<string>): ParsedEve
   const message = body.replace(/^System chat: /, "");
   const presence = PRESENCE.exec(message);
   if (presence) {
-    if (!players.has(presence[1]!)) return undefined;
+    // The owner should hear that somebody unlisted came or went, but their name is their own text, so it stays out.
+    if (!players.has(presence[1]!)) {
+      return { type: "stranger", player: "", text: `someone who is not on the player list ${presence[2]} the game` };
+    }
     const type = presence[2] === "joined" ? "join" : "leave";
     return { type, player: presence[1]!, text: `${presence[2]} the game` };
+  }
+  const advancement = ADVANCEMENT.exec(message);
+  if (advancement) {
+    if (!players.has(advancement[1]!)) return undefined;
+    return { type: "advancement", player: advancement[1]!, text: cleanText(advancement[2]!) };
   }
   const death = DEATH.exec(message);
   if (death && players.has(death[1]!)) return { type: "death", player: death[1]!, text: cleanText(death[2]!) };

@@ -11,6 +11,8 @@ WORKDIR /app
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
+# For the notes file. A named volume mounted here starts with this owner.
+RUN mkdir /data && chown node:node /data
 USER node
 ENV GAMEMASTER_HOST=0.0.0.0
 EXPOSE 8765
