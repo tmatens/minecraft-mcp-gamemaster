@@ -31,7 +31,7 @@ fi
 # do not cover them. Without these two lines they are loaded into a session that reads chat.
 export CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 CLAUDE_CODE_DISABLE_AUTO_MEMORY=1
 # Connectors of the signed-in account (mail, files and so on) are not MCP config files either.
-# Check with /mcp in the session: gamemaster should be the only server listed.
+# To check, ask the session to list every tool it has.
 export ENABLE_CLAUDEAI_MCP_SERVERS=false CLAUDE_CODE_MCP_ALLOWLIST_ENV=1
 
 # --tools ""            no shell, files or web

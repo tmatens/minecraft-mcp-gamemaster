@@ -31,7 +31,7 @@ Minecraft server <-- RCON --- gateway <-- HTTP + token --- channel <-- stdio ---
 
 - The **gateway** runs beside the game server. It holds the RCON password, checks every request against your config, applies the limits, and writes an audit line for each action.
 - The **channel** is an MCP server that Claude Code starts. It pushes chat, joins, leaves and deaths into the session, and passes tool calls to the gateway.
-- **`examples/play.sh`** starts Claude Code with only these tools: no shell, no files, no web and no other MCP servers, including the connectors of your Claude account. It also leaves out your personal instruction files and saved notes. Type `/mcp` in the session to check: `gamemaster` should be the only server.
+- **`examples/play.sh`** starts Claude Code with only these tools: no shell, no files, no web and no other MCP servers, including the connectors of your Claude account. It also leaves out your personal instruction files and saved notes. To check, ask the session to list every tool it has: all of them should be the actions above.
 
 No plugin is needed on the game server. It reads the normal log of a vanilla-style, Paper or Purpur server.
 
