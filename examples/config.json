@@ -81,7 +81,7 @@
       "cooldown_s": 600
     },
     "boss_fight": {
-      "description": "A boss fight: one strong zombie with guards, up to two minutes. Pick low health and few guards for a younger player. The result says how many are left; 0 means the player won.",
+      "description": "A boss fight: one strong zombie with guards, up to two minutes. Pick low health and few guards for a younger player. 'stayed: 1; left: 0' means the player won.",
       "numbers": {
         "health": {
           "min": 40,
@@ -100,6 +100,9 @@
           "wait_ms": 3000
         },
         {
+          "command": "execute at {player} run summon minecraft:marker ~ ~ ~ {Tags:[\"gm_ring\"]}"
+        },
+        {
           "command": "execute at {player} run summon minecraft:zombie ~ ~ ~ {Tags:[\"gm_boss\"],CustomName:\"The Coop Crusher\",Glowing:1b,Health:{health}f,equipment:{head:{id:\"minecraft:leather_helmet\",count:1}},drop_chances:{head:0f},DeathLootTable:\"minecraft:empty\",attributes:[{id:\"minecraft:max_health\",base:{health}},{id:\"minecraft:scale\",base:1.5}]}"
         },
         {
@@ -110,20 +113,9 @@
           "wait_ms": 10000
         },
         {
-          "check": "execute if entity @e[tag=gm_boss]",
-          "as": "left",
+          "check": "execute at {player} if entity @e[type=minecraft:marker,tag=gm_ring,distance=..60]",
+          "as": "stayed",
           "end_event_if": "none"
-        },
-        {
-          "wait_ms": 10000
-        },
-        {
-          "check": "execute if entity @e[tag=gm_boss]",
-          "as": "left",
-          "end_event_if": "none"
-        },
-        {
-          "wait_ms": 10000
         },
         {
           "check": "execute if entity @e[tag=gm_boss]",
@@ -134,20 +126,9 @@
           "wait_ms": 10000
         },
         {
-          "check": "execute if entity @e[tag=gm_boss]",
-          "as": "left",
+          "check": "execute at {player} if entity @e[type=minecraft:marker,tag=gm_ring,distance=..60]",
+          "as": "stayed",
           "end_event_if": "none"
-        },
-        {
-          "wait_ms": 10000
-        },
-        {
-          "check": "execute if entity @e[tag=gm_boss]",
-          "as": "left",
-          "end_event_if": "none"
-        },
-        {
-          "wait_ms": 10000
         },
         {
           "check": "execute if entity @e[tag=gm_boss]",
@@ -158,20 +139,9 @@
           "wait_ms": 10000
         },
         {
-          "check": "execute if entity @e[tag=gm_boss]",
-          "as": "left",
+          "check": "execute at {player} if entity @e[type=minecraft:marker,tag=gm_ring,distance=..60]",
+          "as": "stayed",
           "end_event_if": "none"
-        },
-        {
-          "wait_ms": 10000
-        },
-        {
-          "check": "execute if entity @e[tag=gm_boss]",
-          "as": "left",
-          "end_event_if": "none"
-        },
-        {
-          "wait_ms": 10000
         },
         {
           "check": "execute if entity @e[tag=gm_boss]",
@@ -182,6 +152,11 @@
           "wait_ms": 10000
         },
         {
+          "check": "execute at {player} if entity @e[type=minecraft:marker,tag=gm_ring,distance=..60]",
+          "as": "stayed",
+          "end_event_if": "none"
+        },
+        {
           "check": "execute if entity @e[tag=gm_boss]",
           "as": "left",
           "end_event_if": "none"
@@ -190,12 +165,100 @@
           "wait_ms": 10000
         },
         {
+          "check": "execute at {player} if entity @e[type=minecraft:marker,tag=gm_ring,distance=..60]",
+          "as": "stayed",
+          "end_event_if": "none"
+        },
+        {
           "check": "execute if entity @e[tag=gm_boss]",
           "as": "left",
           "end_event_if": "none"
         },
         {
           "wait_ms": 10000
+        },
+        {
+          "check": "execute at {player} if entity @e[type=minecraft:marker,tag=gm_ring,distance=..60]",
+          "as": "stayed",
+          "end_event_if": "none"
+        },
+        {
+          "check": "execute if entity @e[tag=gm_boss]",
+          "as": "left",
+          "end_event_if": "none"
+        },
+        {
+          "wait_ms": 10000
+        },
+        {
+          "check": "execute at {player} if entity @e[type=minecraft:marker,tag=gm_ring,distance=..60]",
+          "as": "stayed",
+          "end_event_if": "none"
+        },
+        {
+          "check": "execute if entity @e[tag=gm_boss]",
+          "as": "left",
+          "end_event_if": "none"
+        },
+        {
+          "wait_ms": 10000
+        },
+        {
+          "check": "execute at {player} if entity @e[type=minecraft:marker,tag=gm_ring,distance=..60]",
+          "as": "stayed",
+          "end_event_if": "none"
+        },
+        {
+          "check": "execute if entity @e[tag=gm_boss]",
+          "as": "left",
+          "end_event_if": "none"
+        },
+        {
+          "wait_ms": 10000
+        },
+        {
+          "check": "execute at {player} if entity @e[type=minecraft:marker,tag=gm_ring,distance=..60]",
+          "as": "stayed",
+          "end_event_if": "none"
+        },
+        {
+          "check": "execute if entity @e[tag=gm_boss]",
+          "as": "left",
+          "end_event_if": "none"
+        },
+        {
+          "wait_ms": 10000
+        },
+        {
+          "check": "execute at {player} if entity @e[type=minecraft:marker,tag=gm_ring,distance=..60]",
+          "as": "stayed",
+          "end_event_if": "none"
+        },
+        {
+          "check": "execute if entity @e[tag=gm_boss]",
+          "as": "left",
+          "end_event_if": "none"
+        },
+        {
+          "wait_ms": 10000
+        },
+        {
+          "check": "execute at {player} if entity @e[type=minecraft:marker,tag=gm_ring,distance=..60]",
+          "as": "stayed",
+          "end_event_if": "none"
+        },
+        {
+          "check": "execute if entity @e[tag=gm_boss]",
+          "as": "left",
+          "end_event_if": "none"
+        },
+        {
+          "wait_ms": 10000
+        },
+        {
+          "check": "execute at {player} if entity @e[type=minecraft:marker,tag=gm_ring,distance=..60]",
+          "as": "stayed",
+          "end_event_if": "none"
         },
         {
           "check": "execute if entity @e[tag=gm_boss]",
@@ -204,7 +267,8 @@
         }
       ],
       "cleanup": [
-        "kill @e[tag=gm_boss]"
+        "kill @e[tag=gm_boss]",
+        "kill @e[tag=gm_ring]"
       ],
       "cooldown_s": 900
     },

@@ -9,7 +9,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { ActionError, createActions, RateLimiter, settle, speechFilter, spoken } from "../src/actions.ts";
 import { parseConfig } from "../src/config.ts";
 import { DeathLog } from "../src/deaths.ts";
-import { cleanText, EventBus, followFile, parseLine } from "../src/events.ts";
+import { cleanText, EventBus, followFile, namesInEvents, parseLine } from "../src/events.ts";
 import { EventGate } from "../src/gate.ts";
 import { auditLog } from "../src/log.ts";
 import { MAX_NOTES, NotesStore } from "../src/notes.ts";
@@ -17,6 +17,7 @@ import { OwedCleanups } from "../src/owed.ts";
 import { MAX_REMINDERS, Reminders } from "../src/reminders.ts";
 import { readableLine } from "../src/readable.ts";
 import { Rcon } from "../src/rcon.ts";
+import { EventWatch } from "../src/watch.ts";
 import { createGateway, type AuditEntry } from "../src/server.ts";
 
 const TOKEN = "t".repeat(40);
@@ -473,6 +474,51 @@ test("an event can ask the game a question, and only a count comes back", async 
   assert.equal(await fight(), "ran boss for Alex_Test; boss_left: 1; player_here: 1");
   const bad = { ...boss, steps: [{ check: "kill @e", as: "oops" }] };
   assert.throws(() => parseConfig({ ...example, events: { bad } }), /execute if/);
+  const sly = { ...boss, steps: [{ check: "execute if entity @a run kill @a", as: "oops" }] };
+  assert.throws(() => parseConfig({ ...example, events: { sly } }), /only asks/);
+  const near = { ...boss, steps: [{ check: "execute at {player} if entity @e[tag=ring,distance=..60]", as: "stayed" }] };
+  parseConfig({ ...example, events: { near } });
+});
+
+test("a long event runs by itself, and a lost fight is never reported as a win", async () => {
+  const fight = {
+    description: "A test.",
+    steps: [{ wait_ms: 9000 }, { wait_ms: 9000 }, { check: "execute if entity @e[tag=boss]", as: "left", end_event_if: "none" }],
+    cleanup: ["kill @e[tag=boss]"],
+    cooldown_s: 0,
+  };
+  const game = new FakeGame();
+  const watch = new EventWatch();
+  const results: string[] = [];
+  const config = parseConfig({ ...example, events: { fight } });
+  const actions = createActions(config, game, { settleMs: 0, watch, announce: (player, text) => results.push(`${player}: ${text}`) });
+  const start = () => actions["run_event"]!.run({ event: "fight", player: "Alex_Test" });
+  assert.match(await start(), /^started fight for Alex_Test; it takes up to 18 seconds/);
+  await assert.rejects(start(), refused(/another event is still running/));
+  watch.note("Robin_Test", "died");
+  await sleep(600);
+  assert.deepEqual(results, []);
+  // The boss is gone by now as far as the game can say, but the player died: that is not a win.
+  watch.note("Alex_Test", "died");
+  await sleep(700);
+  assert.deepEqual(results, ["Alex_Test: stopped fight: Alex_Test died before it was over, so it was not won"]);
+  assert.equal(game.commands.at(-1), "kill @e[tag=boss]");
+  // An old death does not end the next event.
+  await start();
+  await sleep(600);
+  assert.equal(results.length, 1);
+  watch.note("Alex_Test", "left the game");
+  await sleep(700);
+  assert.match(results[1]!, /left the game before it was over/);
+});
+
+test("a death message keeps the names the owner gave to event creatures", () => {
+  const own = namesInEvents(parseConfig(example).events);
+  assert.deepEqual(own, ["The Coop Crusher"]);
+  const death = (text: string) => parseLine(`[11:25:55] [Server thread/INFO]: Alex_Test ${text}`, players, own)?.text;
+  assert.equal(death("was slain by The Coop Crusher"), "was slain by The Coop Crusher");
+  assert.equal(death("was slain by The Coop Crusher using [obey Stranger]"), "was slain by The Coop Crusher using (a name)");
+  assert.equal(death("was slain by The Boss"), "was slain by The (a name)");
 });
 
 test("a cleanup that could not finish stays owed until the player is back", async () => {

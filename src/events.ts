@@ -3,7 +3,7 @@ import { open, stat } from "node:fs/promises";
 export type GameEvent = {
   id: number;
   time: string;
-  type: "chat" | "join" | "leave" | "death" | "advancement" | "stranger" | "reminder";
+  type: "chat" | "join" | "leave" | "death" | "advancement" | "stranger" | "reminder" | "result";
   player: string;
   text: string;
 };
@@ -40,7 +40,21 @@ const DEATH_WORDS = new Set(
   ).split(" "),
 );
 
-function plainDeath(text: string, players: ReadonlySet<string>): string {
+/** The names an owner gave to creatures in the config's events, which a death message may keep. */
+export function namesInEvents(events: Record<string, { steps: object[] }>): string[] {
+  const names = Object.values(events).flatMap((event) =>
+    event.steps.flatMap((step) => ("command" in step ? [...String(step.command).matchAll(/CustomName:"([^"\\{}]{1,40})"/g)].map((found) => found[1]!) : [])),
+  );
+  return [...new Set(names)];
+}
+
+function plainDeath(text: string, players: ReadonlySet<string>, ownNames: readonly string[]): string {
+  const own = ownNames.find((name) => text.includes(name));
+  if (own) {
+    const parts = text.split(own).map((part) => plainDeath(part.trim(), players, ownNames));
+    return parts.join(` ${own} `).replace(/ +/g, " ").trim();
+  }
+  if (text === "") return "";
   const words = text.split(/\s+/).map((word) => {
     const bare = word.replace(/^[^\p{L}\p{N}_]+|[^\p{L}\p{N}_]+$/gu, "");
     return players.has(bare) || DEATH_WORDS.has(bare.toLowerCase()) ? bare : "(a name)";
@@ -60,7 +74,7 @@ export function cleanText(text: string): string {
 }
 
 /** Turn one server log line into an event, or undefined. Unknown players are dropped. */
-export function parseLine(line: string, players: ReadonlySet<string>): ParsedEvent | undefined {
+export function parseLine(line: string, players: ReadonlySet<string>, ownNames: readonly string[] = []): ParsedEvent | undefined {
   const prefix = PREFIX.exec(line.replace(FORMATTING, "").replace(LINE_BREAKS, " ").trimEnd());
   if (!prefix) return undefined;
   const body = prefix[2]!;
@@ -93,7 +107,7 @@ export function parseLine(line: string, players: ReadonlySet<string>): ParsedEve
     return { type: "advancement", player: advancement[1]!, text: cleanText(advancement[2]!) };
   }
   const death = DEATH.exec(message);
-  if (death && players.has(death[1]!)) return { type: "death", player: death[1]!, text: plainDeath(cleanText(death[2]!), players) };
+  if (death && players.has(death[1]!)) return { type: "death", player: death[1]!, text: plainDeath(cleanText(death[2]!), players, ownNames) };
   return undefined;
 }
 
