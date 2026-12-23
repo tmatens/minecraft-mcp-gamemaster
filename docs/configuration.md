@@ -27,6 +27,35 @@ An event is a list of steps the character can start by name. The commands in it 
 
 **Numbers.** `numbers` are whole numbers the character may pick inside your range, used as `{name}` or as a step's `times`. One event can then be easy for a younger player and hard for an older one.
 
+**Choices.** `choices` are lists the character picks from: each option has a name the character sees, and the piece of command you wrote for it. An option can be a whole command, and can use the numbers and the other choices. A choice the character leaves out is picked at random.
+
+**Texts.** `texts` are words the character makes up, such as the name of a boss. Only letters, digits, spaces, `-` and `'` are accepted, and `never_say` applies.
+
+Together they let the character invent its own version of an event from parts you approved:
+
+```json
+"make_a_boss": {
+  "description": "Make up a boss: name it, pick a creature and a surprise.",
+  "numbers": { "health": { "min": 40, "max": 200 } },
+  "texts": { "name": { "max_length": 28 } },
+  "choices": {
+    "creature": { "zombie": "minecraft:zombie", "spider": "minecraft:spider" },
+    "surprise": {
+      "fast": "execute as @e[tag=my_boss] run effect give @s minecraft:speed 60 1",
+      "lights_out": "effect give {player} minecraft:darkness 10"
+    }
+  },
+  "steps": [
+    { "command": "execute at {player} run summon {creature} ~ ~ ~ {PersistenceRequired:1b,Tags:[\"my_boss\"],CustomName:\"{name}\",Health:{health}f,attributes:[{id:\"minecraft:max_health\",base:{health}}]}" },
+    { "check": "execute if entity @e[tag=my_boss]", "as": "left", "end_event_if": "none" },
+    { "wait_ms": 10000 },
+    { "command": "{surprise}" },
+    { "wait_ms": 10000 }
+  ],
+  "cleanup": ["kill @e[tag=my_boss]"]
+}
+```
+
 **Long events.** An event with more than ten seconds of waiting runs in the background, and the character is told how it ended. Every check it has reached is asked again every two seconds while it waits. The event stops, and is not reported as won, when its player dies or leaves. This needs the game's death messages to be on.
 
 **Cleanup.** `cleanup` runs before the first step and at the end, even when a step fails. If the player has left or the server does not answer, the cleanup stays owed and runs when that player is next online.

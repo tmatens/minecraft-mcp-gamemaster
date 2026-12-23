@@ -2,7 +2,7 @@
 
 Let Claude play a character on your Minecraft server, without giving it control of the server.
 
-Players talk to the character in normal game chat. It answers, hands out small tasks and prizes, helps a player who is stuck, and runs boss fights you wrote.
+Players talk to the character in normal game chat. It answers, hands out small tasks and prizes, helps a player who is stuck, and invents boss fights from parts you approved.
 
 ```text
 <Alex_Test> pip i keep dying to zombies :(
