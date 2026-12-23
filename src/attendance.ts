@@ -45,6 +45,11 @@ export class Attendance {
     this.#problem = undefined;
   }
 
+  /** A session has just connected. A call that the one before it never answered is not held against it. */
+  arrived(): void {
+    if (this.#absent) this.#calledAt = undefined;
+  }
+
   /** The session's own word on why it cannot play, or undefined when all is well. */
   report(problem: Problem | undefined): void {
     this.#problem = problem;

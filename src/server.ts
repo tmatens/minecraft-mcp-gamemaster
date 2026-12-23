@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import * as z from "zod";
 import { ActionError, type Action } from "./actions.ts";
-import { PROBLEMS, type Problem } from "./attendance.ts";
+import { type Absence, PROBLEMS, type Problem } from "./attendance.ts";
 import type { EventBus, GameEvent } from "./events.ts";
 
 const MAX_BODY = 8 * 1024;
@@ -49,6 +49,10 @@ export function createGateway(options: {
   audit: (entry: AuditEntry) => void;
   /** Told when the session reports a problem, or that it is over. */
   onStatus?: (problem: Problem | undefined) => void;
+  /** Told when a session starts listening. */
+  onConnect?: () => void;
+  /** What the gateway has noticed, for whatever keeps the session running. */
+  status?: (askPlaying: boolean) => Promise<{ absent: Absence | null; playing?: boolean }>;
 }): Server {
   const { actions, bus, audit } = options;
   const expected = digest(`Bearer ${options.token}`);
@@ -63,6 +67,7 @@ export function createGateway(options: {
     const last = Number(request.headers["last-event-id"]);
     if (Number.isSafeInteger(last) && last > 0) bus.since(last).forEach(send);
     const unsubscribe = bus.subscribe(send);
+    options.onConnect?.();
     const heartbeat = setInterval(() => response.write(": ping\n\n"), 15_000);
     response.on("close", () => {
       streams--;
@@ -87,6 +92,13 @@ export function createGateway(options: {
         inputSchema: z.toJSONSchema(action.input),
       }));
       return reply(response, 200, list);
+    }
+    if (request.method === "GET" && path === "/v1/status" && options.status) {
+      const askPlaying = (request.url ?? "").endsWith("?playing");
+      return options.status(askPlaying).then(
+        (status) => reply(response, 200, status),
+        () => reply(response, 502, { error: "the game server did not answer" }),
+      );
     }
     if (request.method === "POST" && path === "/v1/status") {
       const status = z.strictObject({ state: z.enum(["ok", ...PROBLEMS]) }).safeParse(await readJson(request).catch(() => undefined));

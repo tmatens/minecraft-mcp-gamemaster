@@ -40,6 +40,18 @@ export REMOTE_CONTROL="Minecraft character"
 
 This is Claude Code's [Remote Control](https://code.claude.com/docs/en/remote-control). It needs a normal login as above. A token from `claude setup-token` does not work with it. Anyone who can use your Claude account can then talk to the character as its owner. It gives them the character's tools and nothing else.
 
+## When the character stops answering
+
+If a player calls the character and nothing comes back for two minutes, or the session is no longer connected, the container starts the session again. It tries that three times in an hour at most, and then writes `CHARACTER_STUCK sev=crit` to its log.
+
+A session that runs for weeks fills up with old chat. To start afresh every night, set the hour and your time zone before you start it. It waits until nobody is playing. The character's notes are kept.
+
+```sh
+export RESTART_HOUR=4 TZ=Europe/Amsterdam
+```
+
+After each start the session gets a new entry in the Claude app.
+
 ## When the login expires
 
 A login lasts about 30 days. The `session` container writes `CHARACTER_LOGIN_EXPIRING sev=warn` to its log during the last three days. Once it has expired, the character says so in Minecraft chat, with what to do. Run the `claude /login` command above again. Nothing needs to be restarted by hand.

@@ -74,12 +74,13 @@ const sayAway = (why: Absence) => {
   const text = JSON.stringify([{ text: `<${characterName}> `, color: colour }, { text: spoken(words), color: "gray" }]);
   rcon.run(`tellraw @a ${text}`).catch((error: Error) => console.error("cannot say the away message:", error.message));
 };
+const anyoneOnline = async () => {
+  const names = (await rcon.run("list")).split(":").slice(1).join(":").split(",");
+  return names.some((name) => players.has(name.trim()));
+};
 const attendance = new Attendance(characterName, {
   connected: () => bus.listeners,
-  anyoneOnline: async () => {
-    const names = (await rcon.run("list")).split(":").slice(1).join(":").split(",");
-    return names.some((name) => players.has(name.trim()));
-  },
+  anyoneOnline,
   onAbsent: (why) => {
     // One fixed line that a log monitor can alert on. It names no player.
     console.error(`CHARACTER_ABSENT sev=warn reason=${why}`);
@@ -121,6 +122,11 @@ const server = createGateway({
   token: readSecret(requireEnv("GAMEMASTER_TOKEN_FILE"), 32),
   actions: createActions(config, rcon, { notes, deaths, reminders, owed, watch, announce }),
   bus,
+  onConnect: () => attendance.arrived(),
+  status: async (askPlaying) => ({
+    absent: attendance.absent ?? null,
+    ...(askPlaying ? { playing: await anyoneOnline() } : {}),
+  }),
   onStatus: (problem) => {
     attendance.report(problem);
     if (problem) attendance.check().catch((error: Error) => console.error("cannot check attendance:", error.message));

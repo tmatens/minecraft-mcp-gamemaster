@@ -41,6 +41,10 @@ if [ -n "${REMOTE_CONTROL:-}" ]; then
 else
   set --
 fi
+# Optional: the first thing the session is told, as if the owner had typed it.
+if [ -n "${START_PROMPT:-}" ]; then
+  set -- "$START_PROMPT" "$@"
+fi
 
 # --tools ""            no shell, files or web
 # --strict-mcp-config   no other MCP servers

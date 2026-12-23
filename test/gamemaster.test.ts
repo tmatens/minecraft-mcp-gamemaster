@@ -803,6 +803,52 @@ test("the session container recognises a bad login and an empty usage limit, but
   assert.deepEqual(loginState(login(7_200_000), 0), { state: "ok", hoursLeft: 2 });
 });
 
+test("the session is started again when it does not answer, and once a night when nobody plays", async (t) => {
+  const { restartReason } = (await import(new URL("../session/status.mjs", import.meta.url).href)) as {
+    restartReason: (facts: Record<string, unknown>) => string | undefined;
+  };
+  const minute = 60_000;
+  const now = 1_000 * minute;
+  const facts = { absent: null, hour: 4, nightly: 4, now, started: now - 300 * minute, restarts: [] as number[] };
+  assert.equal(restartReason({ ...facts, playing: false }), "nightly");
+  assert.equal(restartReason({ ...facts, playing: true }), undefined);
+  assert.equal(restartReason({ ...facts, playing: false, hour: 5 }), undefined);
+  assert.equal(restartReason({ ...facts, playing: false, hour: 0, nightly: undefined }), undefined);
+  assert.equal(restartReason({ ...facts, playing: false, started: now - 30 * minute }), undefined);
+  assert.equal(restartReason({ ...facts, playing: false, tokenEnds: now + 2 * minute }), undefined);
+  assert.equal(restartReason({ ...facts, absent: "silent" }), "silent");
+  assert.equal(restartReason({ ...facts, absent: "silent", started: now - minute }), undefined);
+  assert.equal(restartReason({ ...facts, absent: "login_expired" }), undefined);
+  assert.equal(restartReason({ ...facts, absent: "disconnected", restarts: [now - 1, now - 2, now - 3] }), "stuck");
+
+  // The gateway side: what it noticed can be asked for, and a new session gets a clean start.
+  let time = 0;
+  const attendance = new Attendance("Clucky", { connected: () => 1, anyoneOnline: async () => true, onAbsent: () => {}, onBack: () => {}, now: () => time });
+  const bus = new EventBus();
+  const server = createGateway({
+    token: TOKEN,
+    actions: {},
+    bus,
+    audit: () => {},
+    onConnect: () => attendance.arrived(),
+    status: async (askPlaying) => ({ absent: attendance.absent ?? null, ...(askPlaying ? { playing: true } : {}) }),
+  });
+  t.after(() => (server.closeAllConnections(), server.close()));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const headers = { authorization: `Bearer ${TOKEN}` };
+  const ask = async (path: string) => (await fetch(base + path, { headers })).json();
+  attendance.heard("clucky?");
+  time = 130_000;
+  await attendance.check();
+  assert.deepEqual(await ask("/v1/status"), { absent: "silent" });
+  assert.deepEqual(await ask("/v1/status?playing"), { absent: "silent", playing: true });
+  assert.equal((await fetch(`${base}/v1/status`)).status, 401);
+  await fetch(`${base}/v1/events`, { headers });
+  await attendance.check();
+  assert.deepEqual(await ask("/v1/status"), { absent: null });
+});
+
 test("a session can report why it cannot play, from a fixed list, and nothing else", async (t) => {
   const seen: (string | undefined)[] = [];
   const server = createGateway({ token: TOKEN, actions: {}, bus: new EventBus(), audit: () => {}, onStatus: (problem) => seen.push(problem) });
