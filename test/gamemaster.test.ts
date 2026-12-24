@@ -1579,6 +1579,37 @@ test("a fight keeps its boss bar up to date, and a bar that fails does not end t
   watch.interrupt("was cut off");
 });
 
+test("a moment happens once, when its question gets a yes, and the cleanup follows", async () => {
+  const moments = [
+    { when: "execute if score #boss gm matches 1..20", steps: [{ command: "tick rate 8" }, { command: "warn {each_player}" }, { wait_ms: 300 }, { command: "tick rate 20" }] },
+    { when: "execute if score #boss gm matches 1..5", steps: [{ command: "never" }] },
+  ];
+  const { game, watch, results, start } = teamArena({ moments, cleanup: ["tick rate 20"] });
+  const run = game.run.bind(game);
+  let health = 100;
+  game.run = async (text) => {
+    if (!text.startsWith("execute if score")) return run(text);
+    game.commands.push(text);
+    if (health > 20) return "Test failed";
+    return text.endsWith("1..20") ? "Test passed" : "Test failed";
+  };
+  await start();
+  await sleep(1300);
+  assert.equal(sent(game, /^tick rate 8/).length, 0);
+  health = 15;
+  await sleep(2500);
+  assert.equal(sent(game, /^tick rate 8/).length, 1);
+  assert.deepEqual(sent(game, /^warn/), ["warn Alex_Test", "warn Robin_Test", "warn Sam_Test"]);
+  assert.equal(sent(game, /^never/).length, 0);
+  assert.deepEqual(results, []);
+  watch.interrupt("was cut off");
+  await sleep(1200);
+  assert.equal(sent(game, /^tick rate/).at(-1), "tick rate 20");
+  const event = (over: object) => parseConfig({ ...example, events: { fight: { description: "A test.", steps: [{ command: "x" }], ...over } } });
+  assert.throws(() => event({ moments: [{ when: "execute if entity @a run op x", steps: [{ command: "x" }] }] }), /cannot contain run/);
+  assert.throws(() => event({ moments: [{ when: "execute if entity @a", steps: [{ wait_ms: 3000 }, { wait_ms: 3000 }] }] }), /5000 ms in total/);
+});
+
 test("a click in a menu comes back as one of the character's own options", async () => {
   const game = new FakeGame();
   let score = 0;

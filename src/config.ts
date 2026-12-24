@@ -49,6 +49,11 @@ export const MAX_NUMBER = 1000;
 /** In an event's commands: run once for every player who is still in the event. */
 export const EACH_PLAYER = "{each_player}";
 
+/** A question for the game. It only asks, so it cannot carry another command. */
+const question = command
+  .regex(/^execute (?:at \{(?:each_)?player\} )?(?:if|unless) /, 'a check starts with "execute if", "execute unless" or "execute at {player} if"')
+  .refine((text) => !/\b(?:run|function)\b/.test(text), "a check only asks, so it cannot contain run or function");
+
 const event = z
   .strictObject({
     description: z.string().min(1).max(200),
@@ -108,9 +113,7 @@ const event = z
           }),
           z.strictObject({ wait_ms: z.int().min(0).max(10_000) }),
           z.strictObject({
-            check: command
-              .regex(/^execute (?:at \{(?:each_)?player\} )?(?:if|unless) /, 'a check starts with "execute if", "execute unless" or "execute at {player} if"')
-              .refine((text) => !/\b(?:run|function)\b/.test(text), "a check only asks, so it cannot contain run or function"),
+            check: question,
             as: id,
             end_event_if: z.enum(["none", "some"]).optional(),
           }),
@@ -123,6 +126,20 @@ const event = z
      * boss bar. What the game answers is ignored, so a check does not belong here.
      */
     repeat: z.array(command).max(5).default([]),
+    /**
+     * Things that happen once, when a question gets a yes, such as a surprise when a boss is nearly
+     * beaten. Asked once a second during the waits of a long event, after "repeat". The fight does
+     * not break off when one fails. What a moment changes, the cleanup must put back.
+     */
+    moments: z
+      .array(
+        z.strictObject({
+          when: question,
+          steps: z.array(z.union([z.strictObject({ command }), z.strictObject({ wait_ms: z.int().min(0).max(5000) })])).min(1).max(10),
+        }),
+      )
+      .max(3)
+      .default([]),
     /** Runs before the first step, to clear what an earlier event left, and always at the end, also when a step fails. */
     cleanup: z.array(command).max(20).default([]),
     cooldown_s: z.int().min(0).default(60),
@@ -152,6 +169,11 @@ const event = z
       }
       const most = range ? Math.min(range.max * (range.per_player ? value.max_players : 1), MAX_NUMBER) : 0;
       commands += (typeof step.times === "number" ? step.times : most) * players(step.command);
+    }
+    for (const [index, moment] of value.moments.entries()) {
+      const waits = moment.steps.reduce((total, step) => total + ("wait_ms" in step ? step.wait_ms : 0), 0);
+      if (waits > 5000) context.addIssue({ code: "custom", message: `moment ${index + 1} may wait 5000 ms in total` });
+      for (const step of moment.steps) if ("command" in step) commands += players(step.command);
     }
     if (commands > MAX_EVENT_COMMANDS) {
       context.addIssue({ code: "custom", message: `an event may run at most ${MAX_EVENT_COMMANDS} commands` });

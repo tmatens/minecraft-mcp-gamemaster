@@ -130,6 +130,31 @@ Together they let the character invent its own version of an event from parts yo
 
 **Repeat.** `repeat` holds up to five commands that run once a second during the waits of a long event. The example fight uses it to show the boss's health in a bar at the top of the screen, for everybody within 48 blocks.
 
+**Moments.** `moments` holds up to three things that happen once, as soon as a question gets a yes. Each second of waiting asks again. This one slows the game down for three seconds when the boss has 20 health or less:
+
+```json
+"repeat": ["execute as @e[tag=my_boss] store result score #boss gm_boss run data get entity @s Health"],
+"moments": [
+  {
+    "when": "execute if score #boss gm_boss matches 1..20",
+    "steps": [{ "command": "tick rate 8" }, { "wait_ms": 3000 }, { "command": "tick rate 20" }]
+  }
+],
+"cleanup": ["tick rate 20", "scoreboard objectives remove gm_boss"]
+```
+
+Add the objective in the first steps (`scoreboard objectives add gm_boss dummy`). Put everything a moment changes back in `cleanup`: it also runs when a player leaves half-way or the gateway restarts. `tick rate` is felt by everybody on the server.
+
+**Attacks you can dodge.** Warn first, wait two seconds, then hurt only the players of the event who are still too close:
+
+```json
+{ "command": "title {each_player} actionbar {\"text\":\"Look out! Get away!\"}" },
+{ "wait_ms": 2500 },
+{ "command": "execute at @e[tag=my_boss,limit=1] as @a[name={each_player},distance=..6] run damage @s 4 minecraft:mob_attack by @e[tag=my_boss,limit=1]" }
+```
+
+**Mystery prizes.** `loot give {player} loot {pools:[...]}` rolls a prize from a list you write into the command, so no data pack is needed. On Minecraft 26.3 an amount is written as `modifier:[{type:"minecraft:set_count",count:12}]` in the entry. The older `functions:[{function:...}]` is ignored without an error, and the player gets one item, so try a new prize list once and count what arrives. The game's own tables, such as `minecraft:chests/simple_dungeon`, also give things you did not choose.
+
 **Quiet menus.** After a click in a menu, the game shows the player a line such as "Triggered [gm_pick]". Set `"quiet_menus": true` at the top level to hide it. This turns off the game rule `send_command_feedback` for the whole server, so players also stop seeing the answers to commands they type themselves. The gateway still gets its answers.
 
 **Consent.** For an event that can hurt or annoy, set `consent` to a question, for example `"consent": "Launch you {blocks} blocks up?"`. The gateway then opens that question on the screen of every player who takes part, and starts the event only after each of them has clicked Yes. The character cannot answer for them. A yes lasts two minutes, counts once, and only for the numbers, choices and players that were asked about. Moving a player to another player works the same way, unless the player who is moved just asked for it in chat. That means they wrote the other player's name, one of that player's `nicknames` (`{"Robin_Test": ["rob"]}`), or one of your `gather_words` (`["regroup"]`).
