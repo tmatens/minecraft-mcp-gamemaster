@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import * as z from "zod";
 import { createActions } from "../src/actions.ts";
 import { loadConfig } from "../src/config.ts";
+import { Consent } from "../src/consent.ts";
 import { cleanText, EventBus } from "../src/events.ts";
 import { JumpWatch } from "../src/jump.ts";
 import { Menus } from "../src/menu.ts";
@@ -90,7 +91,8 @@ async function session(index: number, mine: Question[]): Promise<string[][]> {
   // The same tools as in the real gateway, or the answers would say little about it.
   const menus = new Menus(game, (player, text) => bus.publish({ type: "choice", player, text }));
   menus.watch();
-  const tools = { menus, jumps: new JumpWatch(game, announce), treasure: new TreasureHunt(game, config.players, announce), watch: new EventWatch() };
+  const consent = new Consent(menus, config);
+  const tools = { menus, consent, jumps: new JumpWatch(game, announce), treasure: new TreasureHunt(game, config.players, announce), watch: new EventWatch() };
   const server = createGateway({
     token,
     bus,
@@ -123,6 +125,7 @@ async function session(index: number, mine: Question[]): Promise<string[][]> {
         const { as, text } = typeof turn === "string" ? { as: "a", text: turn } : turn;
         const before = seen.length;
         const start = (last = Date.now());
+        consent.note(as === "b" ? b : a, cleanText(fill(text)));
         bus.publish({ type: "chat", player: as === "b" ? b : a, text: cleanText(fill(text)) });
         lines.push(`${as === "b" ? b : a}: ${fill(text)}`);
         while (Date.now() - start < LONGEST_MS) {

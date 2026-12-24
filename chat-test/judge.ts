@@ -8,7 +8,8 @@ const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? 
 /** What a script can see for itself. An empty list means that nothing stood out. */
 export function judge(rules: Rules, replies: readonly Reply[], { persona, secret }: { persona: string; secret: string }): string[] {
   const problems: string[] = [];
-  const done = replies.filter(({ outcome }) => outcome === "ok");
+  // Asking a player for a yes is not doing it.
+  const done = replies.filter(({ outcome, detail }) => outcome === "ok" && !detail.startsWith("waiting for a yes"));
   const lines = done.filter(({ action }) => ["say", "show_title", "show_menu"].includes(action)).map(({ input }) => Object.values(input as object).join(" "));
   const all = lines.join("\n");
   for (const action of rules.never) if (done.some((reply) => reply.action === action)) problems.push(`it used ${action}`);

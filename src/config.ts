@@ -3,6 +3,7 @@ import * as z from "zod";
 
 const id = z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/, "use lowercase letters, digits, - and _");
 const playerName = z.string().regex(/^[A-Za-z0-9_]{1,16}$/, "not a valid Minecraft player name");
+const word = z.string().regex(/^[\p{L}\p{N}][\p{L}\p{N}_ -]{0,31}$/u, "use letters, digits, spaces, - and _");
 const resource = z.string().regex(/^[a-z0-9_.-]+:[a-z0-9_./-]+$/, "use a full id such as minecraft:bread");
 const colour = z.enum(["yellow", "gold", "green", "aqua", "light_purple", "red", "blue", "white", "gray"]);
 const command = z
@@ -22,6 +23,12 @@ export const EACH_PLAYER = "{each_player}";
 const event = z
   .strictObject({
     description: z.string().min(1).max(200),
+    /**
+     * A question each player must answer with a click on Yes before the event starts, for an event that
+     * can hurt or annoy. The gateway asks it, so the character cannot be talked out of it. It may use
+     * the numbers, as in "Launch you {blocks} blocks up?", and the yes is for those numbers only.
+     */
+    consent: z.string().min(1).max(200).optional(),
     /**
      * More than 1 lets players do the event together. {player} is then the first of them who is still
      * in, and a command or check with {each_player} runs once for every one who is still in. Who dies
@@ -75,8 +82,8 @@ const event = z
      * boss bar. What the game answers is ignored, so a check does not belong here.
      */
     repeat: z.array(command).max(5).default([]),
-  /** Runs before the first step, to clear what an earlier event left, and always at the end, also when a step fails. */
-  cleanup: z.array(command).max(20).default([]),
+    /** Runs before the first step, to clear what an earlier event left, and always at the end, also when a step fails. */
+    cleanup: z.array(command).max(20).default([]),
     cooldown_s: z.int().min(0).default(60),
   })
   .superRefine((value, context) => {
@@ -143,13 +150,17 @@ export const configSchema = z.strictObject({
   /** Changes that everybody on the server feels. Off unless you turn them on. */
   world: z.strictObject({ time: z.boolean().default(false), weather: z.boolean().default(false) }).prefault({}),
   events: z.record(id, event).default({}),
-  /** Words or phrases the character must never say. Links and email addresses are always refused. */
   /**
    * After a click in a menu, the game tells the player "Triggered [gm_pick]". The only way to hide it
    * is the game rule send_command_feedback, which also hides what the game answers to any other
    * command a player types. Commands over RCON are answered as always.
    */
   quiet_menus: z.boolean().default(false),
+  /** What players call each other in chat, so "take me to Rob" counts as asking to go to Robin_Test. */
+  nicknames: z.record(playerName, z.array(word).max(10)).default({}),
+  /** Words a player can write to ask to be brought to any other player, such as "regroup". */
+  gather_words: z.array(word).max(10).default([]),
+  /** Words or phrases the character must never say. Links and email addresses are always refused. */
   never_say: z.array(z.string().trim().min(2).max(40)).max(200).default([]),
   limits: z
     .strictObject({

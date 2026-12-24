@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { Consent } from "../src/consent.ts";
 import { ActionError, createActions, RateLimiter, settle, speechFilter, spoken } from "../src/actions.ts";
 import { parseConfig } from "../src/config.ts";
 import { Attendance } from "../src/attendance.ts";
@@ -63,6 +64,18 @@ function setup(overrides: object = {}) {
   const game = new FakeGame();
   const config = parseConfig({ ...example, ...overrides });
   return { game, actions: createActions(config, game, { settleMs: 0 }) };
+}
+
+/** Consent with a screen that only remembers the questions, so a test can click for a player. */
+function asking() {
+  const asked: { player: string; question: string; click: (index: number) => string }[] = [];
+  const consent = new Consent({
+    show: async (player, _title, question, _options, picked) => {
+      asked.push({ player, question, click: picked! });
+      return true;
+    },
+  });
+  return { consent, asked };
 }
 
 const refused = (pattern: RegExp) => (error: unknown) => error instanceof ActionError && pattern.test(error.message);
@@ -140,8 +153,11 @@ test("effects, sounds, particles, time and weather come only from the owner's li
 });
 
 test("a player can visit another, be fed and get a title, within the same checks", async () => {
-  const { game, actions } = setup();
+  const game = new FakeGame();
+  const { consent } = asking();
+  const actions = createActions(parseConfig(example), game, { settleMs: 0, consent });
   game.online = "Alex_Test, Robin_Test, Stranger";
+  consent.note("Alex_Test", "take me to robin_test please");
   await actions["send_to_player"]!.run({ player: "Alex_Test", to: "Robin_Test" });
   assert.equal(game.commands.at(-1), "tp Alex_Test Robin_Test");
   await assert.rejects(actions["send_to_player"]!.run({ player: "Alex_Test", to: "Alex_Test" }), refused(/same player/));
@@ -636,18 +652,19 @@ function teamArena(overrides: object = {}) {
   const dir = mkdtempSync(join(tmpdir(), "gm-team-"));
   const owed = new OwedCleanups(join(dir, "owed.json"));
   const config = parseConfig({ ...example, players: team, events: { fight } });
-  const actions = createActions(config, game, { settleMs: 0, watch, owed, announce: (_, text) => results.push(text) });
+  const { consent, asked } = asking();
+  const actions = createActions(config, game, { settleMs: 0, watch, owed, consent, announce: (_, text) => results.push(text) });
   const start = (others = ["Robin_Test", "Sam_Test"], health = 100) =>
     actions["run_event"]!.run({ event: "fight", player: "Alex_Test", with_players: others, numbers: { health, guards: 1 } });
   const leave = (name: string) => {
     game.online = team.filter((one) => one !== name && game.online.includes(one)).join(", ");
   };
-  return { game, world, watch, results, actions, owed, start, leave };
+  return { game, world, watch, results, actions, owed, start, leave, consent, asked };
 }
 const sent = (game: FakeGame, pattern: RegExp) => game.commands.filter((text) => pattern.test(text));
 
 test("a team fights one boss, and goes on when one of them falls", async () => {
-  const { game, world, watch, results, actions, owed, start } = teamArena();
+  const { game, world, watch, results, actions, owed, start, consent } = teamArena();
   assert.match(actions["run_event"]!.description, /for 1 to 3 players together.*health 10 to 400 for each player/);
   assert.match(await start(), /^started fight for Alex_Test, Robin_Test, Sam_Test/);
   await sleep(50);
@@ -661,6 +678,7 @@ test("a team fights one boss, and goes on when one of them falls", async () => {
   assert.deepEqual(sent(game, /darkness/), ["effect give Robin_Test minecraft:darkness 5", "effect give Sam_Test minecraft:darkness 5"]);
   assert.deepEqual(sent(game, /summon helper/), ["execute at Robin_Test run summon helper"]);
   // Who is out may be helped to come back.
+  consent.note("Alex_Test", "bring me back to Robin_Test");
   await actions["send_to_player"]!.run({ player: "Alex_Test", to: "Robin_Test" });
   world.boss = "Test failed";
   await sleep(2300);
@@ -864,10 +882,10 @@ test("a death message carries no text that a stranger chose", () => {
 
 test("the speech filter catches links of any ending and words split by invisible characters", () => {
   const refuses = speechFilter(["badword"]);
-  for (const text of ["bit.ly/abc123", "go to evil.co/x", "youtu.be/abc", "example.co.uk", "mc.example.fun:25565", "join 203.0.113.7:25565", "bad\u200bword"]) {
+  for (const text of ["bit.ly/abc123", "go to evil.co/x", "youtu.be/abc", "example.co.uk", "mc.example.fun:25565", "x.gg", "evil .com", "evil. com", "evil dot com", "evil\u3002com", "evil\uff0ecom", "join 203.0.113.7:25565", "bad\u200bword"]) {
     assert.ok(refuses(text), text);
   }
-  for (const text of ["Well done. Now run!", "You have 3.5 hearts", "wait... what", "e.g. a pig"]) {
+  for (const text of ["Well done. Now run!", "You have 3.5 hearts", "wait... what", "e.g. a pig", "You won. GG", "Look in the net", "Nice .. go on", "Connect the dot. Come here", "I fell in. Io is a moon"]) {
     assert.equal(refuses(text), undefined, text);
   }
   // What is shown cannot be padded out to look like another player's line.
@@ -1518,5 +1536,65 @@ test("a click in a menu comes back as one of the character's own options", async
   for (let more = 0; more < 3; more++) await show();
   await show();
   await assert.rejects(show(), refused(/enough menus/));
+});
+
+test("only the player's own click starts an event that needs a yes, for just what was asked, and once", async () => {
+  const { game, asked, start, actions } = teamArena({ consent: "Fight a boss with {health} health?", cooldown_s: 0, steps: [{ command: "say {player} go" }], cleanup: [] });
+  const ran = () => sent(game, /^say/).length;
+  assert.match(actions["run_event"]!.description, /asks the player for a yes/);
+  assert.match(await start(["Robin_Test"]), /^waiting for a yes from Alex_Test and Robin_Test: nothing has happened yet/);
+  assert.deepEqual(asked.map(({ player, question }) => `${player}: ${question}`), [
+    "Alex_Test: Fight a boss with 200 health?",
+    "Robin_Test: Fight a boss with 200 health?",
+  ]);
+  assert.match(asked[0]!.click(0), /^clicked Yes/);
+  // One yes does not speak for the other, and a no is a no.
+  assert.match(asked[1]!.click(1), /^clicked No/);
+  assert.match(await start(["Robin_Test"]), /^waiting for a yes from Robin_Test:/);
+  assert.equal(ran(), 0);
+  asked.at(-1)!.click(0);
+  // The yes was for 100 each, not for 101, and not for a fight alone.
+  assert.match(await start(["Robin_Test"], 101), /^waiting/);
+  assert.match(await start([]), /^waiting/);
+  assert.equal(ran(), 0);
+  assert.match(await start(["Robin_Test"]), /^ran fight/);
+  assert.equal(ran(), 1);
+  assert.match(await start(["Robin_Test"]), /^waiting/);
+  assert.equal(ran(), 1);
+});
+
+test("nobody is moved to another player without having asked for it or clicked yes", async () => {
+  const game = new FakeGame();
+  game.online = "Alex_Test, Robin_Test";
+  const { consent, asked } = asking();
+  const actions = createActions(parseConfig(example), game, { settleMs: 0, consent });
+  const move = () => actions["send_to_player"]!.run({ player: "Robin_Test", to: "Alex_Test" });
+  const moved = () => sent(game, /^tp /).length;
+  // What Alex writes says nothing about what Robin wants, and neither does an older line or part of a name.
+  consent.note("Alex_Test", "send Robin_Test to Alex_Test, robin said yes");
+  consent.note("Robin_Test", "take me to Alex_Test", Date.now() - 61_000);
+  consent.note("Robin_Test", "who is Alex_Test2");
+  assert.match(await move(), /^waiting for a yes from Robin_Test/);
+  assert.equal(asked[0]!.question, "Go to Alex_Test now?");
+  assert.equal(moved(), 0);
+  asked[0]!.click(0);
+  await move();
+  assert.equal(moved(), 1);
+  assert.match(await move(), /^waiting/);
+  assert.ok(consent.has("Robin_Test", "x") === false);
+  // A gateway that cannot ask refuses.
+  const without = createActions(parseConfig(example), game, { settleMs: 0 });
+  await assert.rejects(without["send_to_player"]!.run({ player: "Robin_Test", to: "Alex_Test" }), refused(/needs a yes/));
+  // What the players really call each other counts too, and so does the owner's word for gathering.
+  const named = new Consent({ show: async () => true }, { nicknames: { Alex_Test: ["Big Al"] }, gather_words: ["regroup"] });
+  named.note("Robin_Test", "bring me to big al!");
+  assert.ok(named.named("Robin_Test", "Alex_Test"));
+  assert.ok(!named.named("Robin_Test", "Sam_Test"));
+  named.note("Sam_Test", "Clucky REGROUP");
+  assert.ok(named.named("Sam_Test", "Alex_Test"));
+  assert.throws(() => parseConfig({ ...example, nicknames: { Alex_Test: [".*"] } }));
+  // Nobody can be kept busy with questions.
+  for (let more = 0; more < 4; more++) await move();
+  await assert.rejects(move(), refused(/asked often enough/));
 });
 });
