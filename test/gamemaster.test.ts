@@ -19,7 +19,8 @@ import { JumpWatch } from "../src/jump.ts";
 import { MAX_NOTES, NotesStore } from "../src/notes.ts";
 import { OwedCleanups } from "../src/owed.ts";
 import { MAX_REMINDERS, Reminders } from "../src/reminders.ts";
-import { clock, Races, reaches } from "../src/race.ts";
+import { layOut } from "../src/course.ts";
+import { arrow, clock, Races, reaches } from "../src/race.ts";
 import { Requirements } from "../src/requires.ts";
 import { readableLine } from "../src/readable.ts";
 import { Rcon } from "../src/rcon.ts";
@@ -1796,14 +1797,100 @@ test("nobody wins a race by a false start, a short cut or being moved", async ()
 
 test("a race starts only with everybody at the start, on a course that makes sense", async () => {
   const far = course({ Alex_Test: () => 0, Robin_Test: () => 40 });
-  await assert.rejects(far.start(), refused(/Robin_Test is not at the start of meadow/));
+  await assert.rejects(far.start(), refused(/Robin_Test is not at the start of the meadow/));
   assert.equal(far.watch.player, undefined);
   await assert.rejects(course({ Alex_Test: () => 0, Robin_Test: () => 0 }, { max_players: 1 }).start(), refused(/up to 1 players/));
   assert.throws(() => course({}, { checkpoints: [{ x: 6, y: 64, z: 0 }] }), /point 2 of 3 is too close/);
-  assert.equal(createActions(parseConfig(example), new FakeGame(), { races: new Races(new FakeGame(), {}) })["start_race"], undefined);
+  assert.equal(createActions(parseConfig({ ...example, quick_races: false }), new FakeGame(), { races: new Races(new FakeGame(), {}) })["start_race"], undefined);
   // A game that stops answering ends the race with that, and frees the players.
   const silent = course({ Alex_Test: (ms) => { if (ms > 100) throw new Error("timeout"); return 0; } });
   await silent.start();
   assert.match(await silent.result(), /broke off: the game server did not answer/);
   assert.equal(silent.watch.player, undefined);
+});
+
+/** Land for a course that is made up: a height for each place, or undefined for water. */
+function land(height: (x: number, z: number) => number | undefined, path?: string) {
+  const config = parseConfig({ ...example, players: ["Alex_Test"] });
+  const state = { at: "[0.5d, 70.0d, 0.5d]", looks: 0 };
+  let marker = 0;
+  const game = {
+    async run(text: string): Promise<string> {
+      if (text === "list") return "There are 1 of a max of 9 players online: Alex_Test";
+      if (text.endsWith("data get entity @s Pos")) return state.at ? `Alex_Test has the following entity data: ${state.at}` : "";
+      if (text.includes(" if loaded ")) return state.looks++ < 0 ? "" : "Test passed";
+      const column = / positioned (-?\d+) 0 (-?\d+) positioned over /.exec(text);
+      if (column) marker = height(Number(column[1]), Number(column[2])) ?? -1;
+      if (text.startsWith("data get entity @e[type=minecraft:marker")) return `Marker has the following entity data: ${marker}.0d`;
+      if (text.includes(" unless block ")) return marker < 0 ? "Test failed" : "Test passed";
+      return "";
+    },
+  };
+  const watch = new EventWatch();
+  const races = new Races(game, config.tracks, path, { lookMs: 1, secondMs: 5 });
+  const actions = createActions(config, game, { settleMs: 0, watch, races, announce: () => {} });
+  const race = (quick: string) => actions["start_race"]!.run({ quick, player: "Alex_Test" });
+  return { state, watch, races, actions, race };
+}
+
+test("a course is made up over open land, and can be run again after a restart", async () => {
+  const path = join(mkdtempSync(join(tmpdir(), "gm-")), "races.json");
+  const meadow = land((x) => 70 + Math.round(x / 20), path);
+  await assert.rejects(meadow.race("again"), refused(/no last course/));
+  assert.match(await meadow.actions["race_records"]!.run({}), /nobody has finished the quick course/);
+  assert.match(await meadow.race("medium"), /^the countdown for Alex_Test on quick course has begun/);
+  const made = JSON.parse(readFileSync(path, "utf8"))["quick course"].track;
+  assert.equal(made.checkpoints.length, 5);
+  assert.deepEqual(made.start, { x: 0, y: 70, z: 0 });
+  assert.deepEqual(made.finish, made.start);
+  const points = [made.start, ...made.checkpoints, made.finish];
+  const legs = points.slice(1).map((to: { x: number; z: number }, index: number) => Math.hypot(to.x - points[index].x, to.z - points[index].z));
+  assert.ok(legs.every((leg) => leg >= 20 && leg < 50), String(legs));
+  // Heights follow the land.
+  for (const { x, y } of made.checkpoints) assert.equal(y, 70 + Math.round(x / 20));
+  await meadow.actions["stop_race"]!.run({});
+  const later = land(() => 70, path);
+  assert.match(await later.race("again"), /has begun/);
+  assert.deepEqual(JSON.parse(readFileSync(path, "utf8"))["quick course"].track, made);
+});
+
+test("no course is made up over water, up a cliff, under a roof or without end", async () => {
+  const refusedAt = async (height: (x: number, z: number) => number | undefined, why: RegExp) => {
+    const { race, state, watch } = land(height);
+    await assert.rejects(race("long"), refused(why));
+    assert.ok(state.looks <= 320, String(state.looks));
+    assert.equal(watch.player, undefined);
+  };
+  await refusedAt((x, z) => (Math.hypot(x, z) < 15 ? 70 : undefined), /not enough open land/);
+  await refusedAt((x, z) => (Math.hypot(x, z) < 15 ? 70 : 90), /not enough open land/);
+  await refusedAt(() => 80, /has to stand on open ground/);
+  // A lake on one side leaves the other side.
+  const shore = land((x) => (x < -20 ? undefined : 70));
+  assert.match(await shore.race("short"), /has begun/);
+  // A narrow strip has no room for a loop, so it goes out and back the same way.
+  const strip = land((_x, z) => (Math.abs(z) < 5 ? 70 : undefined), join(mkdtempSync(join(tmpdir(), "gm-")), "races.json"));
+  assert.equal(await strip.races.makeUp("Alex_Test", "medium"), undefined);
+  const away = land(() => 70);
+  away.state.at = "";
+  await assert.rejects(away.race("short"), refused(/not in the overworld, or is in creative/));
+  // One of the two ways has to be named, and an owner can turn this one off.
+  await assert.rejects(away.actions["start_race"]!.run({ player: "Alex_Test" }), refused(/name exactly one/));
+  const off = createActions(parseConfig({ ...example, quick_races: false }), new FakeGame(), { races: new Races(new FakeGame(), {}) });
+  assert.equal(off["start_race"], undefined);
+  assert.deepEqual([arrow({ x: 0, z: 9 }, 0), arrow({ x: -9, z: 0 }, 0), arrow({ x: 9, z: 0 }, 0), arrow({ x: 0, z: -9 }, 180), arrow({ x: 0, z: 9 }, -180), arrow({ x: 9, z: 9 }, 270)], ["↑", "→", "←", "↑", "↓", "↗"]);
+});
+
+test("a course goes round what is in the way", async () => {
+  const start = { x: 0, y: 70, z: 0 };
+  const strip = await layOut(start, "medium", async (x, z) => (Math.abs(z) < 5 ? { x, y: 70, z } : undefined));
+  const [xs, zs] = [strip!.checkpoints.map(({ x }) => Math.abs(x)), strip!.checkpoints.map(({ z }) => z)];
+  assert.deepEqual([xs, zs], [[20, 50, 70, 50, 20], [0, 0, 0, 0, 0]]);
+  assert.equal(strip!.blocks, 140);
+  // A pond in the middle of a meadow: every checkpoint is on land, and the length counts the way round.
+  const wet = (x: number, z: number) => Math.hypot(x - 30, z) < 18;
+  for (let times = 0; times < 20; times++) {
+    const { checkpoints, blocks } = (await layOut(start, "medium", async (x, z) => (wet(x, z) ? undefined : { x, y: 70, z })))!;
+    assert.equal(checkpoints.length, 5);
+    assert.ok(checkpoints.every(({ x, z }) => !wet(x, z)) && blocks >= 150 && blocks <= 300, String(blocks));
+  }
 });

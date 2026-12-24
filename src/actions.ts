@@ -8,7 +8,8 @@ import { MAX_NOTE_LENGTH, MAX_NOTES, type NotesStore } from "./notes.ts";
 import type { Owed, OwedCleanups } from "./owed.ts";
 import { LEAST_FALL, type JumpWatch } from "./jump.ts";
 import { MAX_REMINDERS, type Reminders } from "./reminders.ts";
-import { clock, MAX_HEAD_START, type Races } from "./race.ts";
+import { type Length, LENGTHS } from "./course.ts";
+import { clock, MAX_HEAD_START, QUICK, type Races } from "./race.ts";
 import { type Menus, MOST_OPTIONS } from "./menu.ts";
 import { DISTANCES, type Distance, type TreasureHunt } from "./treasure.ts";
 import { EventWatch } from "./watch.ts";
@@ -930,35 +931,59 @@ export function createActions(
   }
 
   const tracks = Object.keys(config.tracks);
-  if (races && tracks.length > 0) {
+  if (races && (config.quick_races || tracks.length > 0)) {
     const track = z.enum(tracks as [string, ...string[]]);
-    const about = tracks.map((name) => `${name} (up to ${config.tracks[name]!.max_players} players): ${config.tracks[name]!.description}`).join(" ");
+    const quick = z.enum([...(Object.keys(LENGTHS) as Length[]), "again"]);
+    const lengths = Object.entries(LENGTHS).map(([name, { blocks }]) => `${name} is about ${blocks} blocks`).join(", ");
+    const onTracks = tracks.map((name) => `${name} (up to ${config.tracks[name]!.max_players} players): ${config.tracks[name]!.description}`).join(" ");
     actions["start_race"] = {
       description:
-        "Start a race on one of the owner's tracks, for one player against the clock or for several. Everybody has to be at the start first. " +
-        "The gateway counts down on their screens, shows the time and the way, and measures who finishes. " +
+        "Start a race, for one player against the clock or for several. " +
+        (config.quick_races
+          ? `Use quick to make up a new course over the land where they stand, which ends where it began: ${lengths}. "again" runs the last one once more, with its best times. It needs open ground in the overworld. `
+          : "") +
+        (tracks.length > 0 ? `Use track for one the owner built: ${onTracks} ` : "") +
+        "Everybody has to be together at the start. The gateway counts down on their screens, shows the way to each checkpoint, and measures who finishes. " +
         `head_starts lets somebody go earlier, in seconds, for example a younger player: {"Name": 5}. Agree on it with the players first. ` +
-        `A result event tells you the times and any new record. Tracks: ${about}`,
+        "A result event tells you the times and any new record.",
       input: z.strictObject({
-        track,
+        ...(config.quick_races ? { quick: quick.optional() } : {}),
+        ...(tracks.length > 0 ? { track: track.optional() } : {}),
         player,
         with_players: z.array(player).max(9).optional(),
         head_starts: z.partialRecord(player, z.int().min(1).max(MAX_HEAD_START)).optional(),
       }),
-      async run(input: { track: string; player: string; with_players?: string[]; head_starts?: Record<string, number> }) {
-        const { track: name, player: first, with_players: others = [], head_starts: headStarts = {} } = input;
+      async run(input: { quick?: Length | "again"; track?: string; player: string; with_players?: string[]; head_starts?: Record<string, number> }) {
+        const { quick: length, player: first, with_players: others = [], head_starts: headStarts = {} } = input;
+        if ((length === undefined) === (input.track === undefined)) {
+          throw new ActionError([...(config.quick_races ? [`quick: ${quick.options.join(", ")}`] : []), ...(tracks.length > 0 ? [`track: ${tracks.join(", ")}`] : [])].join(", or ") + "; name exactly one");
+        }
+        const name = input.track ?? QUICK;
         const racers: [string, ...string[]] = [first, ...new Set(others.filter((other) => other !== first))];
-        const most = config.tracks[name]!.max_players;
+        const most = config.tracks[name]?.max_players ?? 10;
         if (racers.length > most) throw new ActionError(`${name} is for up to ${most} players`);
         for (const other of Object.keys(headStarts)) if (!racers.includes(other)) throw new ActionError(`${other} has a head start but is not in the race`);
         const here = await online();
         for (const racer of racers) if (!here.includes(racer)) throw new ActionError(`${racer} is not online`);
-        for (const racer of racers) {
-          if (!(await races.ready(name, racer))) throw new ActionError(`${racer} is not at the start of ${name}, or is in creative or spectator mode; everybody has to be there first`);
-        }
         for (const racer of racers) if (moving.has(racer)) throw new ActionError(`${racer} is being moved; try again in a moment`);
         if (watch.player) throw new ActionError("another event or race is still running; try again when it has finished");
+        // From here on nothing else starts, also while the course is being made up.
         watch.start(...racers);
+        let begun = false;
+        try {
+          if (length === "again" && !races.has(name)) throw new ActionError("there is no last course yet; make up a new one");
+          if (length !== undefined && length !== "again") {
+            limit("course", 6, 5 * MINUTE, "enough new courses for now; run the last one again");
+            const problem = await races.makeUp(first, length);
+            if (problem) throw new ActionError(problem);
+          }
+          for (const racer of racers) {
+            if (!(await races.ready(name, racer))) throw new ActionError(`${racer} is not at the start of the ${input.track ?? QUICK}, or is in creative or spectator mode; everybody has to be there first`);
+          }
+          begun = true;
+        } finally {
+          if (!begun) watch.stop();
+        }
         const run = () => races.run(name, racers, headStarts, watch).finally(() => watch.stop());
         if (!announce) return run();
         run()
@@ -969,7 +994,7 @@ export function createActions(
       },
     };
     actions["stop_race"] = {
-      description: "Stop the running race early, for example when somebody gave up. The result event still comes.",
+      description: "Stop the running race early, for example when somebody gave up or the way is blocked. The result event still comes.",
       input: z.strictObject({}),
       async run() {
         races.stop();
@@ -977,11 +1002,11 @@ export function createActions(
       },
     };
     actions["race_records"] = {
-      description: "Read the best time of each player on a track.",
-      input: z.strictObject({ track }),
-      async run({ track: name }: { track: string }) {
-        const lines = races.best(name).map(({ player: who, ms, day }, index) => `${index + 1}. ${who} ${clock(ms)} (${day})`);
-        return lines.join("; ") || `nobody has finished ${name} yet`;
+      description: `Read the best time of each player on a track${config.quick_races ? ", or on the last quick course when you name no track" : ""}.`,
+      input: z.strictObject({ ...(tracks.length > 0 ? { track: config.quick_races ? track.optional() : track } : {}) }),
+      async run({ track: name = QUICK }: { track?: string }) {
+        const lines = races.has(name) ? races.best(name).map(({ player: who, ms, day }, index) => `${index + 1}. ${who} ${clock(ms)} (${day})`) : [];
+        return lines.join("; ") || `nobody has finished the ${name} yet`;
       },
     };
   }

@@ -2,22 +2,27 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import * as z from "zod";
-import type { Config } from "./config.ts";
+import { type Config, track as trackShape } from "./config.ts";
+import { layOut, type Length } from "./course.ts";
+import { groundAt, type Spot } from "./ground.ts";
 import type { CommandRunner } from "./rcon.ts";
 import type { EventWatch } from "./watch.ts";
 
 export type Track = Config["tracks"][string];
-type Spot = { x: number; y: number; z: number };
 
 const stored = z.record(
   z.string(),
   z.strictObject({
     /** Which course the times are for. A changed course starts with no records. */
     course: z.string(),
+    /** The course itself, when the gateway made it up. */
+    track: trackShape.optional(),
     best: z.record(z.string(), z.strictObject({ ms: z.int().min(0), day: z.string() })),
   }),
 );
 
+/** The name of the course that was made up last. The space keeps it apart from every track in the config. */
+export const QUICK = "quick course";
 /** The most seconds one player may start before another. */
 export const MAX_HEAD_START = 60;
 /** How far from the start a racer may stand when the race is called, in blocks. */
@@ -49,6 +54,12 @@ export function reaches(from: Spot, to: Spot, point: Spot, radius: number): numb
   return part >= 0 && part <= 1 ? part : undefined;
 }
 
+/** Which way to turn, for somebody who faces this way. The game counts 0 as south and 90 as west. */
+export function arrow(way: { x: number; z: number }, facing: number): string {
+  const turn = (Math.atan2(-way.x, way.z) * 180) / Math.PI - facing;
+  return "↑↗→↘↓↙←↖"[((Math.round(turn / 45) % 8) + 8) % 8]!;
+}
+
 export function clock(ms: number): string {
   const hundredths = Math.round(ms / 10);
   const seconds = ((hundredths % 6000) / 100).toFixed(2);
@@ -74,6 +85,7 @@ type Racer = {
  */
 export class Races {
   readonly #rcon: CommandRunner;
+  /** The tracks from the config, and the course that was made up last. */
   readonly #tracks: Record<string, Track>;
   readonly #path: string | undefined;
   readonly #lookMs: number;
@@ -83,17 +95,51 @@ export class Races {
 
   constructor(rcon: CommandRunner, tracks: Record<string, Track>, path?: string, times: { lookMs?: number; secondMs?: number } = {}) {
     this.#rcon = rcon;
-    this.#tracks = tracks;
+    this.#tracks = { ...tracks };
     this.#path = path;
     this.#lookMs = times.lookMs ?? 50;
     this.#secondMs = times.secondMs ?? 1000;
     this.#records = path && existsSync(path) ? stored.parse(JSON.parse(readFileSync(path, "utf8"))) : {};
+    const quick = this.#records[QUICK]?.track;
+    if (quick) this.#tracks[QUICK] = quick;
+  }
+
+  has(track: string): boolean {
+    return Object.hasOwn(this.#tracks, track);
+  }
+
+  /**
+   * Makes up a course over open ground that begins and ends where a player stands. It takes the
+   * place of the last one. Says what is wrong when there is none.
+   */
+  async makeUp(player: string, length: Length): Promise<string | undefined> {
+    const here = await this.#where("minecraft:overworld", player);
+    if (!here) return `${player} is not in the overworld, or is in creative or spectator mode`;
+    const [x, depth] = [Math.floor(here.x), Math.floor(here.z)];
+    const start = await groundAt(this.#rcon, x, depth);
+    if (!start || Math.abs(start.y - here.y) > 2) return `${player} has to stand on open ground, not under a roof, in a cave or in water`;
+    const course = await layOut(start, length, (toX, toZ) => groundAt(this.#rcon, toX, toZ));
+    if (!course) return "there is not enough open land to walk on here: too steep, too much water, or not loaded; try a shorter course or another place";
+    const made = trackShape.parse({
+      description: `A ${length} course.`,
+      start,
+      checkpoints: course.checkpoints,
+      finish: start,
+      radius: 4,
+      // Two blocks a second is a slow walk.
+      time_limit_s: Math.round(course.blocks / 2) + 30,
+      max_players: 10,
+      record_sign: false,
+    });
+    this.#tracks[QUICK] = made;
+    this.#save({ ...this.#records, [QUICK]: { course: this.#course(QUICK), track: made, best: {} } });
+    return undefined;
   }
 
   /** Whether a player is near the start and in a game mode that can race. */
   async ready(track: string, player: string): Promise<boolean> {
     const course = this.#tracks[track]!;
-    const spot = await this.#where(course, player);
+    const spot = await this.#where(course.dimension, player);
     const off = spot && minus(spot, middle(course.start));
     return off !== undefined && Math.sqrt(dot(off, off)) <= CALL_DISTANCE;
   }
@@ -126,7 +172,7 @@ export class Races {
     while (racing().length > 0 && !this.#stop && !watch.reason && performance.now() < until) {
       for (const racer of racing()) {
         const before = performance.now();
-        const spot = await this.#where(course, racer.name).then(
+        const spot = await this.#where(course.dimension, racer.name).then(
           (found) => ((silent = 0), found),
           (error: Error) => {
             // One lost answer is no reason to call off a race.
@@ -145,9 +191,9 @@ export class Races {
   }
 
   /** Where a player is: undefined in another dimension, in creative or spectator mode, or when not there. */
-  async #where(course: Track, player: string): Promise<Spot | undefined> {
+  async #where(dimension: string, player: string): Promise<Spot | undefined> {
     const who = `@a[name=${player},distance=0..,gamemode=!creative,gamemode=!spectator]`;
-    const answer = await this.#rcon.run(`execute in ${course.dimension} as ${who} run data get entity @s Pos`);
+    const answer = await this.#rcon.run(`execute in ${dimension} as ${who} run data get entity @s Pos`);
     const found = /entity data: \[(-?[\d.]+(?:E-?\d+)?)d, (-?[\d.]+(?:E-?\d+)?)d, (-?[\d.]+(?:E-?\d+)?)d\]/.exec(answer);
     return found ? { x: Number(found[1]), y: Number(found[2]), z: Number(found[3]) } : undefined;
   }
@@ -194,10 +240,17 @@ export class Races {
       await this.#title(name, "GO!", "green");
       await this.#sound(name, "minecraft:block.note_block.pling", 2);
     }
-    const next = racer.next === 0 ? "go back to the start" : racer.next === points.length - 1 ? "next: the finish" : `checkpoint ${racer.next} of ${points.length - 2}`;
-    await this.#bar(name, `${second} s · ${next}`);
-    const { x, y, z: depth } = points[racer.next]!;
-    await this.#send(`execute in ${course.dimension} run particle minecraft:end_rod ${x} ${y + 1.5} ${depth} 0.4 0.8 0.4 0.02 15 force ${name}`);
+    const next = racer.next === 0 ? "back to the start" : racer.next === points.length - 1 ? "finish" : `checkpoint ${racer.next} of ${points.length - 2}`;
+    const to = points[racer.next]!;
+    let way = "";
+    if (racer.last) {
+      const facing = /entity data: \[(-?[\d.]+(?:E-?\d+)?)f,/.exec(await this.#rcon.run(`data get entity ${name} Rotation`).catch(() => ""))?.[1];
+      const off = minus(to, racer.last.spot);
+      way = ` · ${facing === undefined ? "" : `${arrow(off, Number(facing))} `}${Math.round(Math.hypot(off.x, off.z))} blocks`;
+    }
+    await this.#bar(name, `${second} s · ${next}${way}`);
+    // A tall column, so it shows over a hill and between trees.
+    await this.#send(`execute in ${course.dimension} run particle minecraft:end_rod ${to.x} ${to.y + 7} ${to.z} 0.2 4 0.2 0.01 60 force ${name}`);
   }
 
   async #send(command: string): Promise<void> {
@@ -260,7 +313,12 @@ export class Races {
     const best = Object.fromEntries(this.best(track).map((one) => [one.player, { ms: one.ms, day: one.day }]));
     if (best[player] && best[player].ms <= ms) return;
     best[player] = { ms, day: new Date().toISOString().slice(0, 10) };
-    this.#records = { ...this.#records, [track]: { course: this.#course(track), best } };
+    const made = this.#records[track]?.track;
+    this.#save({ ...this.#records, [track]: { course: this.#course(track), ...(made ? { track: made } : {}), best } });
+  }
+
+  #save(records: z.infer<typeof stored>): void {
+    this.#records = records;
     if (!this.#path) return;
     const temporary = `${this.#path}.tmp`;
     writeFileSync(temporary, `${JSON.stringify(this.#records, null, 2)}\n`, { mode: 0o600 });

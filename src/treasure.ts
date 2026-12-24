@@ -1,9 +1,9 @@
 import { randomInt } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import * as z from "zod";
+import { groundAt, passed, type Spot } from "./ground.ts";
 
 type Runner = { run(command: string): Promise<string> };
-type Spot = { x: number; y: number; z: number };
 
 const stored = z.strictObject({
   x: z.int(),
@@ -31,7 +31,6 @@ const LANDS = ["is_forest", "is_taiga", "is_jungle", "is_savanna", "is_badlands"
 const PLACES = ["plains", "desert", "swamp", "mangrove_swamp", "snowy_plains", "cherry_grove", "meadow", "sunflower_plains"];
 const GROUNDS = ["grass_block", "sand", "red_sand", "stone", "snow_block", "gravel", "podzol", "dirt", "terracotta", "ice", "mud"];
 
-const passed = (text: string) => /^Test passed/.test(text.trim());
 const failed = (text: string) => /^Test failed/.test(text.trim());
 
 /** Eight directions, from the way the game counts: x grows to the east and z to the south. */
@@ -93,7 +92,7 @@ export class TreasureHunt {
         const [least, most] = DISTANCES[distance];
         const angle = (randomInt(3600) / 1800) * Math.PI;
         const far = randomInt(least, most + 1);
-        const spot = await this.#ground(Math.floor(from.x + Math.cos(angle) * far), Math.floor(from.z + Math.sin(angle) * far));
+        const spot = await groundAt(this.#rcon, Math.floor(from.x + Math.cos(angle) * far), Math.floor(from.z + Math.sin(angle) * far), true);
         if (!spot) continue;
         const at = `${spot.x} ${spot.y} ${spot.z}`;
         const items = prize.map(({ item, count }, slot) => `{Slot:${slot}b,id:"${item}",count:${count}}`).join(",");
@@ -109,25 +108,6 @@ export class TreasureHunt {
     } finally {
       this.#starting = false;
     }
-  }
-
-  /** The highest ground at a place, if a barrel can stand there: in empty air, not on water, lava or a tree top. */
-  async #ground(x: number, depth: number): Promise<Spot | undefined> {
-    if (!passed(await this.#rcon.run(`${WORLD} if loaded ${x} 64 ${depth}`))) return undefined;
-    const column = `${WORLD} positioned ${x} 0 ${depth} positioned over motion_blocking_no_leaves`;
-    await this.#rcon.run("kill @e[type=minecraft:marker,tag=gm_treasure]");
-    await this.#rcon.run(`${column} run summon minecraft:marker ~ ~ ~ {Tags:["gm_treasure"]}`);
-    const position = await this.#rcon.run("data get entity @e[type=minecraft:marker,tag=gm_treasure,limit=1] Pos[1]");
-    await this.#rcon.run("kill @e[type=minecraft:marker,tag=gm_treasure]");
-    const height = /entity data: (-?\d+(?:\.\d+)?)d?\s*$/.exec(position)?.[1];
-    if (height === undefined) return undefined;
-    const y = Math.floor(Number(height));
-    const floor = `${x} ${y - 1} ${depth}`;
-    const good = await this.#rcon.run(
-      `${WORLD} if block ${x} ${y} ${depth} #minecraft:air if block ${x} ${y + 1} ${depth} #minecraft:air unless block ${floor} #minecraft:air` +
-        ` unless block ${floor} minecraft:water unless block ${floor} minecraft:lava unless block ${floor} #minecraft:leaves`,
-    );
-    return passed(good) ? { x, y, z: depth } : undefined;
   }
 
   /** How many items are in the barrel: 0 also when it is gone, undefined when the game gave no clear answer. */
