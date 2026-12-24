@@ -581,6 +581,171 @@ test("a fight ends soon after the boss falls, and an error is never taken for a 
   }
 });
 
+/** Three players and one boss. The fake game knows who is there and who stands near whom. */
+function teamArena(overrides: object = {}) {
+  const team = ["Alex_Test", "Robin_Test", "Sam_Test"];
+  const game = new FakeGame();
+  game.online = team.join(", ");
+  const world = { boss: "Test passed. Count: 1", far: "", dead: "" };
+  const run = game.run.bind(game);
+  game.run = async (text: string) => {
+    if (text === "list") return run(text);
+    const name = /^(?:execute at|title|effect give|say) (\w+)/.exec(text)?.[1];
+    if (name && !game.online.includes(name)) {
+      game.commands.push(text);
+      return text.startsWith("execute at") ? "" : "No entity was found";
+    }
+    const alive = /if entity @e\[type=minecraft:player,name=(\w+)\]/.exec(text)?.[1];
+    if (alive) return game.online.includes(alive) && alive !== world.dead ? "Test passed. Count: 1" : "Test failed";
+    const who = /if entity @a\[name=(\w+),/.exec(text);
+    // Like the real game: no answer at all for a no after "at <player>".
+    if (who) return who[1] === world.far ? "" : "Test passed. Count: 1";
+    if (!text.includes(" if entity ")) return run(text);
+    game.commands.push(text);
+    if (text.includes("tag=ring")) return name === world.far ? "" : "Test passed. Count: 1";
+    return world.boss;
+  };
+  const fight = {
+    description: "A test.",
+    max_players: 3,
+    numbers: { health: { min: 10, max: 400, per_player: true }, guards: { min: 0, max: 3 } },
+    choices: { surprise: { dark: "effect give {each_player} minecraft:darkness 5" } },
+    steps: [
+      { command: "title {each_player} title hello" },
+      { command: "execute at {player} run summon boss {health}" },
+      { command: "execute at {player} run summon guard", times: "guards" },
+      { check: "execute at {each_player} if entity @e[tag=ring,distance=..32]", as: "stayed", end_event_if: "none" },
+      { check: "execute if entity @e[tag=boss]", as: "left", end_event_if: "none" },
+      { wait_ms: 3000 },
+      { command: "{surprise}" },
+      { command: "execute at {player} run summon helper" },
+      { wait_ms: 10_000 },
+    ],
+    cleanup: ["effect clear {each_player}", "kill @e[tag=boss]"],
+    cooldown_s: 600,
+    ...overrides,
+  };
+  const watch = new EventWatch();
+  const results: string[] = [];
+  const dir = mkdtempSync(join(tmpdir(), "gm-team-"));
+  const owed = new OwedCleanups(join(dir, "owed.json"));
+  const config = parseConfig({ ...example, players: team, events: { fight } });
+  const actions = createActions(config, game, { settleMs: 0, watch, owed, announce: (_, text) => results.push(text) });
+  const start = (others = ["Robin_Test", "Sam_Test"], health = 100) =>
+    actions["run_event"]!.run({ event: "fight", player: "Alex_Test", with_players: others, numbers: { health, guards: 1 } });
+  const leave = (name: string) => {
+    game.online = team.filter((one) => one !== name && game.online.includes(one)).join(", ");
+  };
+  return { game, world, watch, results, actions, owed, start, leave };
+}
+const sent = (game: FakeGame, pattern: RegExp) => game.commands.filter((text) => pattern.test(text));
+
+test("a team fights one boss, and goes on when one of them falls", async () => {
+  const { game, world, watch, results, actions, owed, start } = teamArena();
+  assert.match(actions["run_event"]!.description, /for 1 to 3 players together.*health 10 to 400 for each player/);
+  assert.match(await start(), /^started fight for Alex_Test, Robin_Test, Sam_Test/);
+  await sleep(50);
+  assert.equal(sent(game, /^title/).length, 3);
+  assert.deepEqual(sent(game, /summon (boss|guard)/), ["execute at Alex_Test run summon boss 300", "execute at Alex_Test run summon guard"]);
+  await assert.rejects(actions["send_to_player"]!.run({ player: "Sam_Test", to: "Alex_Test" }), refused(/middle of an event/));
+  // The first player falls. The next one takes their place, and the surprise is for those who are left.
+  watch.note("Alex_Test", "died");
+  await sleep(3300);
+  assert.deepEqual(results, []);
+  assert.deepEqual(sent(game, /darkness/), ["effect give Robin_Test minecraft:darkness 5", "effect give Sam_Test minecraft:darkness 5"]);
+  assert.deepEqual(sent(game, /summon helper/), ["execute at Robin_Test run summon helper"]);
+  // Who is out may be helped to come back.
+  await actions["send_to_player"]!.run({ player: "Alex_Test", to: "Robin_Test" });
+  world.boss = "Test failed";
+  await sleep(2300);
+  assert.deepEqual(results, ["ran fight for Alex_Test, Robin_Test, Sam_Test; stayed: 2; left: 0; out before the end: Alex_Test died"]);
+  // Everybody is cleaned up, also who fell, and nothing stays owed.
+  assert.deepEqual(sent(game, /^effect clear/).slice(-3).map((text) => text.split(" ")[2]), ["Alex_Test", "Robin_Test", "Sam_Test"]);
+  assert.deepEqual(owed.players(), []);
+  // The fight was a turn for each of them.
+  await assert.rejects(actions["run_event"]!.run({ event: "fight", player: "Sam_Test", numbers: { health: 10, guards: 0 } }), refused(/cooling down for Sam_Test/));
+});
+
+test("a team fight is lost when everybody is out, and a leaver does not end it for the rest", async () => {
+  const { game, watch, results, owed, start, leave } = teamArena();
+  await start();
+  await sleep(50);
+  // The game knows that somebody left before the log says so. That is not an error of the event.
+  leave("Alex_Test");
+  await sleep(1600);
+  watch.note("Alex_Test", "left the game");
+  await sleep(1900);
+  assert.deepEqual(results, []);
+  watch.note("Robin_Test", "died");
+  await sleep(600);
+  assert.deepEqual(results, []);
+  watch.note("Sam_Test", "died");
+  await sleep(700);
+  assert.equal(
+    results[0],
+    "stopped fight: Alex_Test left the game and Robin_Test died and Sam_Test died before a win was seen, so it does not count as won, " +
+      "but the cleanup could not finish; it will be done when Alex_Test is next online",
+  );
+  assert.deepEqual(owed.for("Alex_Test").map((debt) => debt.commands), [["effect clear Alex_Test", "kill @e[tag=boss]"]]);
+  assert.deepEqual(owed.players(), ["Alex_Test"]);
+  assert.equal(sent(game, /^kill/).length, 2);
+});
+
+test("who runs away does not count as staying, alone or in a team", async () => {
+  const { world, watch, results, start } = teamArena();
+  await start();
+  await sleep(50);
+  world.far = "Alex_Test";
+  await sleep(3200);
+  assert.deepEqual(results, []);
+  world.boss = "Test failed";
+  await sleep(3200);
+  assert.deepEqual(results, ["ran fight for Alex_Test, Robin_Test, Sam_Test; stayed: 2; left: 0"]);
+  // Alone, running away ends the fight. A death in the meantime is told as a death.
+  for (const [dies, ending] of [
+    [false, /^ran fight for Alex_Test; stayed: 0; left: 1$/],
+    [true, /^stopped fight: Alex_Test died before a win was seen/],
+  ] as const) {
+    const alone = teamArena();
+    await alone.start([]);
+    await sleep(50);
+    alone.world.far = "Alex_Test";
+    if (dies) alone.world.dead = "Alex_Test";
+    await sleep(2200);
+    if (dies) alone.watch.note("Alex_Test", "died");
+    await sleep(1800);
+    assert.match(alone.results[0]!, ending);
+  }
+  assert.equal(watch.player, undefined);
+});
+
+test("a team is checked before anything starts", async () => {
+  const { game, world, actions, start, leave } = teamArena();
+  world.far = "Sam_Test";
+  await assert.rejects(start(), refused(/Sam_Test is not close to Alex_Test/));
+  leave("Robin_Test");
+  await assert.rejects(start(), refused(/Robin_Test is not online/));
+  await assert.rejects(start(["Stranger"]), refused(/./));
+  assert.deepEqual(sent(game, /summon|title/), []);
+  // None of that used up a turn. Naming a player twice does not make the boss stronger.
+  await start(["Alex_Test"], 400);
+  await sleep(20);
+  assert.deepEqual(sent(game, /summon boss/), ["execute at Alex_Test run summon boss 400"]);
+  const big = teamArena();
+  await big.start(undefined, 400);
+  await sleep(20);
+  assert.deepEqual(sent(big.game, /summon boss/), ["execute at Alex_Test run summon boss 1000"]);
+  // An event is for one player unless its owner says otherwise.
+  const solo = setup({ events: { party: { description: "A test.", steps: [{ command: "say {each_player}" }], cooldown_s: 0 } } });
+  await assert.rejects(solo.actions["run_event"]!.run({ event: "party", player: "Alex_Test", with_players: ["Robin_Test"] }), refused(/./));
+  await solo.actions["run_event"]!.run({ event: "party", player: "Alex_Test" });
+  assert.equal(solo.game.commands.at(-1), "say Alex_Test");
+  // The limit on commands counts a full team.
+  const loud = { description: "A test.", max_players: 10, steps: [{ command: "say {each_player}", times: 50 }] };
+  assert.throws(() => parseConfig({ ...example, events: { loud } }), /at most 300 commands/);
+  assert.ok(actions);
+});
+
 test("an event that never got going does not cost the player their turn", async () => {
   const { game, results, start } = arena();
   game.fail = /^summon/;

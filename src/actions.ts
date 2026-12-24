@@ -1,7 +1,7 @@
 import { randomInt } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import * as z from "zod";
-import type { Config } from "./config.ts";
+import { type Config, EACH_PLAYER, MAX_NUMBER } from "./config.ts";
 import { parseDeathLocation, type DeathLog } from "./deaths.ts";
 import { cleanText } from "./events.ts";
 import { MAX_NOTE_LENGTH, MAX_NOTES, type NotesStore } from "./notes.ts";
@@ -105,6 +105,10 @@ const MONSTERS = [
 const MINUTE = 60_000;
 /** An event with more waiting than this runs in the background. */
 const LONG_EVENT_MS = 10_000;
+/** How close the players of a team must be to the first of them when an event starts, in blocks. */
+const TEAM_DISTANCE = 24;
+/** The log is read twice a second, so this is enough to hear that somebody left. */
+const LOG_DELAY_MS = 1000;
 const HOUR = 60 * MINUTE;
 
 export type Action = {
@@ -154,7 +158,7 @@ export function createActions(
   const moving = new Set<string>();
   // A player who is moved away half-way leaves the event's creatures behind in chunks nobody has loaded.
   const notMidEvent = (name: string) => {
-    if (watch.player === name) throw new ActionError(`${name} is in the middle of an event; wait until it ends`);
+    if (watch.playing.includes(name)) throw new ActionError(`${name} is in the middle of an event; wait until it ends`);
   };
 
   const command = async (text: string): Promise<string> => {
@@ -538,39 +542,49 @@ export function createActions(
   if (events.length > 0) {
     const summary = (name: string) => {
       const event = config.events[name]!;
-      const numbers = Object.entries(event.numbers).map(([key, range]) => `${key} ${range.min} to ${range.max}`);
+      const numbers = Object.entries(event.numbers).map(([key, range]) => `${key} ${range.min} to ${range.max}${range.per_player ? " for each player" : ""}`);
       const choices = Object.entries(event.choices).map(([key, options]) => `${key} = ${Object.keys(options).join(" | ")}`);
       const texts = Object.entries(event.texts).map(([key, { max_length }]) => `${key} = your own words, up to ${max_length} characters`);
       const details = [
+        ...(event.max_players > 1 ? [`for 1 to ${event.max_players} players together`] : []),
         ...(numbers.length > 0 ? [`numbers: ${numbers.join(", ")}`] : []),
         ...(choices.length + texts.length > 0 ? [`choices: ${[...texts, ...choices].join("; ")}`] : []),
       ];
       return `${name}${details.length > 0 ? ` (${details.join(". ")})` : ""}: ${event.description}`;
     };
+    const teams = events.some((name) => config.events[name]!.max_players > 1);
     actions["run_event"] = {
       description:
         "Run a scripted event the server owner approved. Some take numbers, which you choose inside the range shown, " +
         "for example to make it easier for a younger player. Some take choices, so you can make up your own version; " +
         "a choice you leave out is picked at random. " +
+        (teams ? "For a team, name one of them as the player and the others in with_players; they must be close together. " : "") +
         events.map(summary).join(" "),
       input: z.strictObject({
         event: z.enum(events as [string, ...string[]]),
         player,
+        ...(teams ? { with_players: z.array(player).max(9).optional() } : {}),
         numbers: z.record(z.string().max(32), z.int()).optional(),
         choices: z.record(z.string().max(32), z.string().max(40)).optional(),
       }),
       async run({
         event: eventName,
         player: name,
+        with_players: others = [],
         numbers = {},
         choices = {},
       }: {
         event: string;
         player: string;
+        with_players?: string[];
         numbers?: Record<string, number>;
         choices?: Record<string, string>;
       }) {
         const event = config.events[eventName]!;
+        const team: [string, ...string[]] = [name, ...new Set(others.filter((other) => other !== name))];
+        if (team.length > event.max_players) {
+          throw new ActionError(event.max_players === 1 ? `${eventName} is for one player at a time` : `${eventName} is for up to ${event.max_players} players`);
+        }
         for (const key of Object.keys(numbers)) {
           if (!Object.hasOwn(event.numbers, key)) throw new ActionError(`${eventName} has no number called ${key}`);
         }
@@ -601,36 +615,101 @@ export function createActions(
           if (objection) throw new ActionError(objection);
           words.set(key, text);
         }
-        for (const key of Object.keys(event.numbers)) words.set(key, String(numbers[key]));
-        words.set("player", name);
+        const amount = (key: string) => (event.numbers[key]!.per_player ? Math.min(numbers[key]! * team.length, MAX_NUMBER) : numbers[key]!);
+        for (const key of Object.keys(event.numbers)) words.set(key, String(amount(key)));
         const once = (text: string) => [...words].reduce((filled, [key, value]) => filled.replaceAll(`{${key}}`, () => value), text);
-        // Twice, so an option may itself use {player}, a number or another choice. What the character typed holds no braces.
+        // Twice, so an option may itself use a number or another choice. What the character typed holds no braces.
         const fill = (text: string) => once(once(text));
-        await requireOnline(name);
-        if (moving.has(name)) throw new ActionError(`${name} is being moved; try again in a moment`);
+        const forPlayers = (text: string, first: string, each = first) => text.replaceAll(EACH_PLAYER, each).replaceAll("{player}", first);
+        const here = await online();
+        for (const member of team) if (!here.includes(member)) throw new ActionError(`${member} is not online`);
+        for (const member of team.slice(1)) {
+          const near = await rcon.run(`execute at ${name} if entity @a[name=${member},distance=..${TEAM_DISTANCE}]`);
+          if (!/^Test passed/.test(near.trim())) {
+            throw new ActionError(`${member} is not close to ${name}; bring the team together first, then start`);
+          }
+        }
+        for (const member of team) if (moving.has(member)) throw new ActionError(`${member} is being moved; try again in a moment`);
         if (watch.player) throw new ActionError("another event is still running; try again when it has finished");
         // Each player has their own cooldown, so one child's turn does not cost another theirs.
-        const cooldown = `event:${eventName}:${name}`;
-        if (!limiter.take(cooldown, 1, event.cooldown_s * 1000)) {
+        const taken: string[] = [];
+        for (const member of team) {
+          const cooldown = `event:${eventName}:${member}`;
+          if (limiter.take(cooldown, 1, event.cooldown_s * 1000)) {
+            taken.push(cooldown);
+            continue;
+          }
+          for (const key of taken) limiter.giveBack(key);
           const seconds = limiter.secondsLeft(cooldown, event.cooldown_s * 1000);
-          throw new ActionError(`${eventName} is cooling down for ${name}; it can run again in ${seconds} seconds`);
+          throw new ActionError(`${eventName} is cooling down for ${member}; it can run again in ${seconds} seconds`);
         }
-        watch.start(name);
+        watch.start(...team);
         let acted = false;
         const run = async (): Promise<string> => {
           // Written down before the first command, so a crash or a restart half-way still leaves the cleanup owed.
-          const debt = { id: `${Date.now()}-${eventName}-${name}`, player: name, event: eventName, commands: event.cleanup.map(fill) };
-          let cleaned = false;
+          // Each player owes what is about them. The first one also owes what is about the event itself.
+          const cleanup = event.cleanup.map(fill);
+          const debts = team
+            .map((member) => ({
+              id: `${Date.now()}-${eventName}-${member}`,
+              player: member,
+              event: eventName,
+              commands: cleanup.filter((text) => member === name || text.includes(EACH_PLAYER)).map((text) => forPlayers(text, name, member)),
+            }))
+            .filter((debt) => debt.commands.length > 0);
+          const uncleaned: string[] = [];
+          /**
+           * Runs a command of the event: once for the first player who is still in, or once for each of
+           * them. The game refuses a command for somebody who just left, before the log has said so. That
+           * is no reason to end it for the others, so it waits a moment for the log to catch up.
+           */
+          const act = async (text: string, send: (filled: string, about: string) => Promise<void>): Promise<void> => {
+            const filled = fill(text);
+            const attempt = async (first: string, each: string): Promise<boolean> => {
+              try {
+                await send(forPlayers(filled, first, each), each);
+                return true;
+              } catch (error) {
+                if (team.length === 1) throw error;
+                await sleep(LOG_DELAY_MS);
+                if (watch.playing.includes(first) && watch.playing.includes(each)) throw error;
+                return false;
+              }
+            };
+            if (filled.includes(EACH_PLAYER)) {
+              for (const member of [...watch.playing]) {
+                if (watch.playing.includes(member)) await attempt(watch.playing[0]!, member);
+              }
+              return;
+            }
+            // With nobody left the event is about to stop.
+            while (watch.playing[0] && !(await attempt(watch.playing[0], watch.playing[0])));
+          };
           let stopped: string | undefined;
+          let fallen: string[] = [];
           const checks = new Map<string, number>();
           const reached: Extract<(typeof event.steps)[number], { check: string }>[] = [];
           /** Asks the game, and says whether the event is over. Only a clear yes or no counts: an error is not "the boss is gone". */
           const ask = async (step: (typeof reached)[number]): Promise<boolean> => {
-            const text = (await rcon.run(fill(step.check))).trim();
-            // Only a count leaves here: the game's answer can hold names that anybody chose.
-            const answer = /^Test passed(?:[.,] count: (\d+))?/i.exec(text);
-            if (!answer && !/^Test failed/i.test(text)) throw new ActionError(`the game did not answer the check "${step.as}"`);
-            const count = answer ? Number(answer[1] ?? 1) : 0;
+            // Asked for each player, it counts the players for whom the answer is yes.
+            const perPlayer = fill(step.check).includes(EACH_PLAYER);
+            let count = 0;
+            await act(step.check, async (question, about) => {
+              const text = (await rcon.run(question)).trim();
+              // After "at <player>" the game says nothing at all for a no, and also for a player who is dead or gone.
+              // "@e" finds only the living, so this tells the two apart. For a death the log gets time to say so.
+              if (text === "" && question.startsWith("execute at ")) {
+                if (/^Test passed/.test((await rcon.run(`execute if entity @e[type=minecraft:player,name=${about}]`)).trim())) return;
+                await sleep(LOG_DELAY_MS);
+                if (!watch.playing.includes(about)) return;
+              }
+              // Only a count leaves here: the game's answer can hold names that anybody chose.
+              const answer = /^Test passed(?:[.,] count: (\d+))?/i.exec(text);
+              if (!answer && !/^Test failed/i.test(text)) throw new ActionError(`the game did not answer the check "${step.as}"`);
+              if (answer) count += perPlayer ? 1 : Number(answer[1] ?? 1);
+            });
+            // Nobody was left to ask about, which is no answer.
+            if (watch.playing.length === 0) return false;
             checks.set(step.as, count);
             return step.end_event_if === (count === 0 ? "none" : "some");
           };
@@ -644,8 +723,8 @@ export function createActions(
             return false;
           };
           try {
-            if (debt.commands.length > 0) owed?.add(debt);
-            for (const text of debt.commands) await rcon.run(text);
+            for (const debt of debts) owed?.add(debt);
+            for (const debt of debts) for (const text of debt.commands) await rcon.run(text);
             for (const step of event.steps) {
               const over = "wait_ms" in step && (await pause(step.wait_ms));
               stopped = watch.reason;
@@ -656,25 +735,30 @@ export function createActions(
                 if (await ask(step)) break;
                 continue;
               }
-              const times = typeof step.times === "number" ? step.times : numbers[step.times]!;
+              const times = typeof step.times === "number" ? step.times : amount(step.times);
               for (let done = 0; done < times; done++) {
-                await command(fill(step.command));
-                acted = true;
+                await act(step.command, async (text) => {
+                  await command(text);
+                  acted = true;
+                });
               }
             }
           } finally {
-            // An event that never got going does not cost the player their turn.
-            if (!acted) limiter.giveBack(cooldown);
+            // Read before the watch is cleared. The last ones can fall while the final steps run.
+            stopped = watch.reason;
+            fallen = [...watch.out].map(([member, why]) => `${member} ${why}`);
+            // An event that never got going does not cost the players their turn.
+            if (!acted) for (const key of taken) limiter.giveBack(key);
             try {
-              cleaned = await settle(rcon, debt, owed);
+              for (const debt of debts) if (!(await settle(rcon, debt, owed))) uncleaned.push(debt.player);
             } finally {
               watch.stop();
             }
           }
           // After a death or a departure the counts say nothing about who won, so they are left out.
           const seen = stopped ? "" : [...checks].map(([as, count]) => `; ${as}: ${count}`).join("");
-          const ending = stopped ? `stopped ${eventName}: ${name} ${stopped} before a win was seen, so it does not count as won` : `ran ${eventName} for ${name}${seen}`;
-          return cleaned ? ending : `${ending}, but the cleanup could not finish; it will be done when ${name} is next online`;
+          const ending = stopped ? `stopped ${eventName}: ${stopped} before a win was seen, so it does not count as won` : `ran ${eventName} for ${team.join(", ")}${seen}${fallen.length > 0 ? `; out before the end: ${fallen.join(", ")}` : ""}`;
+          return uncleaned.length === 0 ? ending : `${ending}, but the cleanup could not finish; it will be done when ${uncleaned.join(" and ")} is next online`;
         };
         const waits = event.steps.reduce((total, step) => total + ("wait_ms" in step ? step.wait_ms : 0), 0);
         if (!announce || waits <= LONG_EVENT_MS) return run();
@@ -682,11 +766,11 @@ export function createActions(
         run()
           .catch((error: Error) => {
             const why = error instanceof ActionError ? error.message : "the game server did not answer";
-            return `${eventName} for ${name} broke off: ${why}. Nobody knows how it would have ended.`;
+            return `${eventName} for ${team.join(", ")} broke off: ${why}. Nobody knows how it would have ended.`;
           })
           .then((result) => announce(name, result))
           .catch((error: Error) => console.error("cannot announce a result:", error.message));
-        return `started ${eventName} for ${name}${picked.length > 0 ? ` with ${picked.join(", ")}` : ""}; it takes up to ${Math.ceil(waits / 1000)} seconds. A result event will tell you how it ended. Until then you do not know.`;
+        return `started ${eventName} for ${team.join(", ")}${picked.length > 0 ? ` with ${picked.join(", ")}` : ""}; it takes up to ${Math.ceil(waits / 1000)} seconds. A result event will tell you how it ended. Until then you do not know.`;
       },
     };
   }
