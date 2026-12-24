@@ -156,6 +156,11 @@ export async function settle(rcon: CommandRunner, debt: Owed, owed?: OwedCleanup
   return done;
 }
 
+/** Turns the character's body in the world to a player within 24 blocks. */
+export function faceCommand(body: string, player: string): string {
+  return `execute as @e[tag=${body},limit=1] at @s if entity @a[name=${player},distance=..24] run rotate @s facing entity ${player} eyes`;
+}
+
 /** Every action that exists. There is no way to send a raw command. */
 export function createActions(
   config: Config,
@@ -1052,6 +1057,19 @@ export function createActions(
       },
     };
   }
+
+  actions["roll_dice"] = {
+    description:
+      "Roll a die in front of everybody, for a bet, a draw or whose turn it is. The gateway rolls it and shows the number in chat, so nobody has to take your word for it. " +
+      "Say first what each number means. sides 2 is a coin: 1 or 2.",
+    input: z.strictObject({ sides: z.int().min(2).max(100) }),
+    async run({ sides }: { sides: number }) {
+      const rolled = randomInt(1, sides + 1);
+      const text = [{ text: `${config.character.name} rolls a die with ${sides} sides: `, color: "gray" }, { text: String(rolled), color: "gold", bold: true }];
+      if (!(await toEveryone(`tellraw @a ${JSON.stringify(text)}`))) throw new ActionError("nobody is online to see it");
+      return `rolled ${rolled} out of ${sides}; everybody saw it`;
+    },
+  };
 
   if (reminders) {
     actions["set_reminder"] = {

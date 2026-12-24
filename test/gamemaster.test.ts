@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { describe, test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Consent } from "../src/consent.ts";
-import { ActionError, createActions, RateLimiter, settle, speechFilter, spoken } from "../src/actions.ts";
+import { ActionError, createActions, faceCommand, RateLimiter, settle, speechFilter, spoken } from "../src/actions.ts";
 import { parseConfig } from "../src/config.ts";
 import { Attendance } from "../src/attendance.ts";
 import { DeathLog } from "../src/deaths.ts";
@@ -106,6 +106,7 @@ test("no action accepts a raw command, and optional ones exist only when the own
     "locate",
     "play_sound",
     "recent_deaths",
+    "roll_dice",
     "run_event",
     "say",
     "send_to_last_death",
@@ -127,6 +128,7 @@ test("no action accepts a raw command, and optional ones exist only when the own
     "list_players",
     "locate",
     "recent_deaths",
+    "roll_dice",
     "say",
     "send_to_last_death",
     "send_to_player",
@@ -1893,4 +1895,27 @@ test("a course goes round what is in the way", async () => {
     assert.equal(checkpoints.length, 5);
     assert.ok(checkpoints.every(({ x, z }) => !wet(x, z)) && blocks >= 150 && blocks <= 300, String(blocks));
   }
+});
+
+test("a die is rolled by the gateway, in front of everybody", async () => {
+  const seen = new Set<string>();
+  for (let times = 0; times < 200; times++) {
+    const { game, actions } = setup();
+    const answer = await actions["roll_dice"]!.run({ sides: 3 });
+    const shown = JSON.parse(game.commands.find((text) => /^tellraw @a/.test(text))!.slice(11)) as { text: string }[];
+    assert.equal(answer, `rolled ${shown[1]!.text} out of 3; everybody saw it`);
+    seen.add(shown[1]!.text);
+  }
+  assert.deepEqual([...seen].sort(), ["1", "2", "3"]);
+  await assert.rejects(setup().actions["roll_dice"]!.run({ sides: 1 }), refused(/./));
+});
+
+test("the body turns to a player nearby, and its tag cannot carry a command", () => {
+  assert.equal(
+    faceCommand("clucky", "Alex_Test"),
+    "execute as @e[tag=clucky,limit=1] at @s if entity @a[name=Alex_Test,distance=..24] run rotate @s facing entity Alex_Test eyes",
+  );
+  const named = (body: string) => parseConfig({ ...example, character: { ...example.character, body } });
+  assert.equal(named("clucky").character.body, "clucky");
+  assert.throws(() => named("a] run op x"));
 });

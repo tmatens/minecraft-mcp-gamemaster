@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { createActions, RateLimiter, settle, spoken } from "./actions.ts";
+import { createActions, faceCommand, RateLimiter, settle, spoken } from "./actions.ts";
 import { join } from "node:path";
 import { Attendance, type Absence } from "./attendance.ts";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -85,6 +85,13 @@ checkRequirements();
 const ownNames = namesInEvents(config.events);
 
 const { name: characterName, colour, away_message: awayMessage, problem_messages: problemMessages } = config.character;
+const body = config.character.body;
+const turnLimit = new RateLimiter();
+/** Lets the body in the world look at who is talking, when they are close. Only for show. */
+const faceSpeaker = (player: string) => {
+  if (!body || !turnLimit.take("turn", 2, 1000)) return;
+  rcon.run(faceCommand(body, player)).catch(() => {});
+};
 const awayLimit = new RateLimiter();
 /** Tells the players why nobody answers. At most once in five minutes, however often they call. */
 const sayAway = (why: Absence) => {
@@ -116,7 +123,10 @@ const stopFollowing = followFile(
   (line) => {
     const event = parseLine(line, players, ownNames);
     if (!event) return;
-    if (event.type === "chat") consent.note(event.player, event.text);
+    if (event.type === "chat") {
+      consent.note(event.player, event.text);
+      faceSpeaker(event.player);
+    }
     if (event.type === "chat" && attendance.heard(event.text) && attendance.absent) sayAway(attendance.absent);
     const gone = event.type === "death" ? "died" : event.type === "leave" ? "left the game" : undefined;
     if (gone) for (const one of [watch, jumps]) one.note(event.player, gone);
