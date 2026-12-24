@@ -1417,6 +1417,8 @@ test("a jump is measured from the edge to the landing", async () => {
   assert.match((await jump(bucket, { effect: true }))!, /survived; the resistance effect was on/);
   // Who dies may already stand at the spawn point, so the place of death counts.
   assert.equal(await jump([[300, 0], [250, 50], [110, 190], [64, 0]], { died: 100 }), "Alex_Test: the jump is measured: Alex_Test fell 200 blocks and died");
+  // Somebody who jumps before the watch begins is measured too.
+  assert.match((await jump([[290, 10], [200, 100], [100, 200], [80, 0]], { water: true }))!, /fell 220 blocks and survived/);
   // Being moved home in the middle of a fall does not add to it.
   assert.match((await jump([[300, 0], [280, 20], [64, 0]]))!, /fell 50 blocks/);
   assert.match((await jump([[300, 0], [280, 20], [270, 30]], { leaves: true }))!, /left the game, so nobody knows how it ended/);

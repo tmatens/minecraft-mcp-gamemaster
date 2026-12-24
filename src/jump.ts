@@ -65,6 +65,8 @@ export class JumpWatch {
       if (this.#reason || (falling === 0 && fallen >= LEAST_FALL)) break;
       if (falling !== undefined && falling > 0) {
         fallen = Math.max(fallen, falling);
+        // Already in the air when the watch began, so the edge is worked out from how far they have come.
+        if (top === undefined && height !== undefined) top = height + falling;
       } else if (falling === 0) {
         // On the ground, in water or gliding: a fall starts from here.
         fallen = 0;
