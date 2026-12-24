@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test, type TestContext } from "node:test";
+import { describe, test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { ActionError, createActions, RateLimiter, settle, speechFilter, spoken } from "../src/actions.ts";
 import { parseConfig } from "../src/config.ts";
@@ -13,6 +13,7 @@ import { DeathLog } from "../src/deaths.ts";
 import { cleanText, EventBus, followFile, namesInEvents, parseLine } from "../src/events.ts";
 import { EventGate } from "../src/gate.ts";
 import { auditLog } from "../src/log.ts";
+import { JumpWatch } from "../src/jump.ts";
 import { MAX_NOTES, NotesStore } from "../src/notes.ts";
 import { OwedCleanups } from "../src/owed.ts";
 import { MAX_REMINDERS, Reminders } from "../src/reminders.ts";
@@ -64,6 +65,8 @@ function setup(overrides: object = {}) {
 
 const refused = (pattern: RegExp) => (error: unknown) => error instanceof ActionError && pattern.test(error.message);
 
+// Most of the time here is waiting, so the tests run side by side.
+describe("gamemaster", { concurrency: 8 }, () => {
 test("the example config is valid, and unknown keys are rejected", () => {
   assert.equal(parseConfig(example).character.name, "Clucky");
   assert.throws(() => parseConfig({ ...example, raw_commands: true }));
@@ -1377,4 +1380,59 @@ test("a treasure hunt keeps to the owner's limits and to good ground", async () 
   await assert.rejects(hide(), refused(/enough treasure hunts/));
   assert.equal(hunting({ treasure_hunts_per_hour: 0 }).actions["hide_treasure"], undefined);
   assert.deepEqual([direction(1, 0), direction(0, 1), direction(-1, 0), direction(0, -1), direction(1, -1), direction(-5, 5)], ["east", "south", "west", "north", "north-east", "south-west"]);
+});
+
+/** Plays back a fall: each look at the height gives the next [height, distance fallen]. */
+async function jump(looks: [number, number][], after: { died?: number; water?: boolean; effect?: boolean; leaves?: boolean } = {}, seconds = 1) {
+  const told: string[] = [];
+  let look = 0;
+  const now = () => looks[Math.min(look, looks.length - 1)]!;
+  const game = {
+    async run(text: string): Promise<string> {
+      if (text.endsWith("Pos[1]")) return `Alex_Test has the following entity data: ${now()[0]}d`;
+      if (text.endsWith("fall_distance")) {
+        const [, fallen] = now();
+        look += 1;
+        if (look === looks.length && after.died !== undefined) setTimeout(() => jumps.note("Alex_Test", "died"), 5);
+        if (look === looks.length && after.leaves) jumps.note("Alex_Test", "left the game");
+        return `Alex_Test has the following entity data: ${fallen}d`;
+      }
+      if (text.endsWith("LastDeathLocation")) return `{pos: [I; 1, ${after.died}, 1], dimension: "minecraft:overworld"}`;
+      if (text.includes("resistance")) return after.effect ? "Test passed. Count: 1" : "Test failed";
+      if (text.includes("minecraft:water")) return after.water ? "Test passed" : "";
+      return "";
+    },
+  };
+  const jumps = new JumpWatch(game, (player, text) => told.push(`${player}: ${text}`), { idleMs: 1, fallingMs: 1, settleMs: 20 });
+  jumps.start("Alex_Test", seconds);
+  for (let waited = 0; told.length === 0 && waited < 3000; waited += 10) await sleep(10);
+  assert.equal(jumps.player, undefined);
+  return told[0];
+}
+
+test("a jump is measured from the edge to the landing", async () => {
+  // A small hop first. The last look in the air is 20 blocks above the water.
+  const bucket: [number, number][] = [[70, 0], [68, 2], [65, 0], [300, 0], [290, 10], [220, 80], [100, 200], [80, 0]];
+  assert.equal(await jump(bucket, { water: true }), "Alex_Test: the jump is measured: Alex_Test fell 220 blocks and survived, landing in water");
+  assert.match((await jump(bucket, { effect: true }))!, /survived; the resistance effect was on/);
+  // Who dies may already stand at the spawn point, so the place of death counts.
+  assert.equal(await jump([[300, 0], [250, 50], [110, 190], [64, 0]], { died: 100 }), "Alex_Test: the jump is measured: Alex_Test fell 200 blocks and died");
+  // Somebody who jumps before the watch begins is measured too.
+  assert.match((await jump([[290, 10], [200, 100], [100, 200], [80, 0]], { water: true }))!, /fell 220 blocks and survived/);
+  // Being moved home in the middle of a fall does not add to it.
+  assert.match((await jump([[300, 0], [280, 20], [64, 0]]))!, /fell 50 blocks/);
+  assert.match((await jump([[300, 0], [280, 20], [270, 30]], { leaves: true }))!, /left the game, so nobody knows how it ended/);
+});
+
+test("without a jump the watch ends by itself, one at a time", async () => {
+  assert.match((await jump([[70, 0], [66, 4], [66, 0]], {}, 0.05))!, /no jump of 10 blocks or more/);
+  assert.match((await jump([[70, 0], [70, 0]], { leaves: true }))!, /left the game before a jump/);
+  const game = new FakeGame();
+  const jumps = new JumpWatch(game, () => {});
+  const actions = createActions(parseConfig(example), game, { settleMs: 0, jumps });
+  assert.match(await actions["watch_jump"]!.run({ player: "Alex_Test", seconds: 15 }), /^watching Alex_Test/);
+  await assert.rejects(actions["watch_jump"]!.run({ player: "Alex_Test", seconds: 15 }), refused(/already watching/));
+  jumps.close();
+  await assert.rejects(actions["watch_jump"]!.run({ player: "Alex_Test", seconds: 5 }), refused(/./));
+});
 });

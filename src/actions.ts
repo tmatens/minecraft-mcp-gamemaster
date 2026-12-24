@@ -6,6 +6,7 @@ import { parseDeathLocation, type DeathLog } from "./deaths.ts";
 import { cleanText } from "./events.ts";
 import { MAX_NOTE_LENGTH, MAX_NOTES, type NotesStore } from "./notes.ts";
 import type { Owed, OwedCleanups } from "./owed.ts";
+import { LEAST_FALL, type JumpWatch } from "./jump.ts";
 import { MAX_REMINDERS, type Reminders } from "./reminders.ts";
 import { DISTANCES, type Distance, type TreasureHunt } from "./treasure.ts";
 import { EventWatch } from "./watch.ts";
@@ -149,11 +150,12 @@ export function createActions(
     owed?: OwedCleanups;
     watch?: EventWatch;
     treasure?: TreasureHunt;
+    jumps?: JumpWatch;
     /** Tells the session how a long event ended. Without it every event is waited for. */
     announce?: (player: string, text: string) => void;
   } = {},
 ): Record<string, Action> {
-  const { limiter = new RateLimiter(), settleMs = 1000, notes, deaths, reminders, owed, watch = new EventWatch(), treasure, announce } = options;
+  const { limiter = new RateLimiter(), settleMs = 1000, notes, deaths, reminders, owed, watch = new EventWatch(), treasure, jumps, announce } = options;
   const player = z.enum(config.players as [string, ...string[]]);
   const unspeakable = speechFilter(config.never_say);
   /** Players on their way somewhere: no event starts for them until they have arrived. */
@@ -833,6 +835,22 @@ export function createActions(
           .then((result) => announce(name, result))
           .catch((error: Error) => console.error("cannot announce a result:", error.message));
         return `started ${eventName} for ${team.join(", ")}${picked.length > 0 ? ` with ${picked.join(", ")}` : ""}; it takes up to ${Math.ceil(waits / 1000)} seconds. A result event will tell you how it ended. Until then you do not know.`;
+      },
+    };
+  }
+
+  if (jumps) {
+    actions["watch_jump"] = {
+      description:
+        "Measure a player's next big jump, for a bet or a dare: how many blocks they fall and whether they survive. " +
+        `Start it before they jump and tell them to go. It waits for the first fall of ${LEAST_FALL} blocks or more, one player at a time. ` +
+        "A result event tells you how it went. Changes nothing.",
+      input: z.strictObject({ player, seconds: z.int().min(15).max(300) }),
+      async run({ player: name, seconds }: { player: string; seconds: number }) {
+        await requireOnline(name);
+        if (jumps.player) throw new ActionError(`already watching ${jumps.player}; one jump at a time`);
+        jumps.start(name, seconds);
+        return `watching ${name} for up to ${seconds} seconds. A result event will tell you how far they fell. Until then you do not know.`;
       },
     };
   }
