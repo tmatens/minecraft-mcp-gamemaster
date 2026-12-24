@@ -8,6 +8,7 @@ import { MAX_NOTE_LENGTH, MAX_NOTES, type NotesStore } from "./notes.ts";
 import type { Owed, OwedCleanups } from "./owed.ts";
 import { LEAST_FALL, type JumpWatch } from "./jump.ts";
 import { MAX_REMINDERS, type Reminders } from "./reminders.ts";
+import { type Menus, MOST_OPTIONS } from "./menu.ts";
 import { DISTANCES, type Distance, type TreasureHunt } from "./treasure.ts";
 import { EventWatch } from "./watch.ts";
 import type { CommandRunner } from "./rcon.ts";
@@ -151,11 +152,12 @@ export function createActions(
     watch?: EventWatch;
     treasure?: TreasureHunt;
     jumps?: JumpWatch;
+    menus?: Menus;
     /** Tells the session how a long event ended. Without it every event is waited for. */
     announce?: (player: string, text: string) => void;
   } = {},
 ): Record<string, Action> {
-  const { limiter = new RateLimiter(), settleMs = 1000, notes, deaths, reminders, owed, watch = new EventWatch(), treasure, jumps, announce } = options;
+  const { limiter = new RateLimiter(), settleMs = 1000, notes, deaths, reminders, owed, watch = new EventWatch(), treasure, jumps, menus, announce } = options;
   const player = z.enum(config.players as [string, ...string[]]);
   const unspeakable = speechFilter(config.never_say);
   /** Players on their way somewhere: no event starts for them until they have arrived. */
@@ -777,10 +779,20 @@ export function createActions(
             checks.set(step.as, count);
             return step.end_event_if === (count === 0 ? "none" : "some");
           };
+          const keepUp = async (): Promise<void> => {
+            for (const text of event.repeat.map(fill)) {
+              const first = watch.playing[0];
+              if (!first) return;
+              const members = text.includes(EACH_PLAYER) ? watch.playing : [first];
+              // Only for show: a fight does not break off over it.
+              for (const member of members) await rcon.run(forPlayers(text, first, member)).catch(() => "");
+            }
+          };
           /** Waits, but not past a death, a departure or the end of the fight. */
           const pause = async (ms: number): Promise<boolean> => {
             for (let waited = 0; waited < ms && !watch.reason; waited += 500) {
               await sleep(Math.min(ms - waited, 500));
+              if (waited % 1000 === 500 && !watch.reason) await keepUp();
               if (waited % 2000 !== 1500 || watch.reason) continue;
               for (const step of reached) if (await ask(step)) return true;
             }
@@ -835,6 +847,32 @@ export function createActions(
           .then((result) => announce(name, result))
           .catch((error: Error) => console.error("cannot announce a result:", error.message));
         return `started ${eventName} for ${team.join(", ")}${picked.length > 0 ? ` with ${picked.join(", ")}` : ""}; it takes up to ${Math.ceil(waits / 1000)} seconds. A result event will tell you how it ended. Until then you do not know.`;
+      },
+    };
+  }
+
+  if (menus) {
+    const label = z.string().trim().min(1).max(40);
+    actions["show_menu"] = {
+      description:
+        "Open a window with buttons on a player's screen, so they can choose by clicking and need not type. " +
+        `Up to ${MOST_OPTIONS} buttons, each something you can do now. A choice event tells you what they clicked; no event means they closed it. ` +
+        "It covers their screen, so only show it when they asked for it, or when they are safe and not busy. Changes nothing.",
+      input: z.strictObject({ player, title: label, text: z.string().trim().min(1).max(200), options: z.array(label).min(1).max(MOST_OPTIONS) }),
+      async run({ player: name, title, text, options: labels }: { player: string; title: string; text: string; options: string[] }) {
+        const words = [title, text, ...labels].map(spoken);
+        for (const each of words) {
+          const objection = unspeakable(each);
+          if (objection) throw new ActionError(objection);
+        }
+        if (words.includes("")) throw new ActionError("every text needs some letters");
+        if (new Set(words.slice(2)).size < labels.length) throw new ActionError("each button needs its own text");
+        await requireOnline(name);
+        // A window over the screen in the middle of a fight can cost them the fight.
+        if (watch.playing.includes(name)) throw new ActionError(`${name} is in the middle of an event; ask in chat, or wait until it ends`);
+        limit(`menu:${name}`, 6, 5 * MINUTE, `${name} has seen enough menus for now; ask in chat`);
+        if (!(await menus.show(name, words[0]!, words[1]!, words.slice(2)))) throw new ActionError("the game could not show the menu; ask in chat");
+        return `showed ${name} the menu. A choice event will tell you what they click.`;
       },
     };
   }

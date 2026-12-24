@@ -184,11 +184,20 @@
           "command": "execute at {player} run summon minecraft:marker ~ ~ ~ {Tags:[\"gm_ring\"]}"
         },
         {
-          "command": "execute at {player} run summon minecraft:zombie ~ ~ ~ {PersistenceRequired:1b,Tags:[\"gm_boss\"],CustomName:\"The Coop Crusher\",Glowing:1b,Health:{health}f,equipment:{head:{id:\"minecraft:leather_helmet\",count:1}},drop_chances:{head:0f},DeathLootTable:\"minecraft:empty\",attributes:[{id:\"minecraft:max_health\",base:{health}},{id:\"minecraft:scale\",base:1.5}]}"
+          "command": "execute at {player} run summon minecraft:zombie ~ ~ ~ {PersistenceRequired:1b,Tags:[\"gm_boss\",\"gm_main\"],CustomName:\"The Coop Crusher\",Glowing:1b,Health:{health}f,equipment:{head:{id:\"minecraft:leather_helmet\",count:1}},drop_chances:{head:0f},DeathLootTable:\"minecraft:empty\",attributes:[{id:\"minecraft:max_health\",base:{health}},{id:\"minecraft:scale\",base:1.5}]}"
         },
         {
           "command": "execute at {player} run summon minecraft:zombie ~ ~ ~ {PersistenceRequired:1b,Tags:[\"gm_boss\"],DeathLootTable:\"minecraft:empty\"}",
           "times": "guards"
+        },
+        {
+          "command": "bossbar add gm:boss \"The Coop Crusher\""
+        },
+        {
+          "command": "bossbar set gm:boss max {health}"
+        },
+        {
+          "command": "bossbar set gm:boss color red"
         },
         {
           "check": "execute at {each_player} if entity @e[type=minecraft:marker,tag=gm_ring,distance=..32]",
@@ -237,7 +246,13 @@
           "wait_ms": 10000
         }
       ],
+      "repeat": [
+        "execute as @e[tag=gm_main,limit=1] store result bossbar gm:boss value run data get entity @s Health",
+        "execute at @e[tag=gm_main,limit=1] run bossbar set gm:boss players @a[distance=..48]",
+        "execute unless entity @e[tag=gm_main] run bossbar set gm:boss value 0"
+      ],
       "cleanup": [
+        "bossbar remove gm:boss",
         "kill @e[tag=gm_boss]",
         "kill @e[tag=gm_ring]"
       ],

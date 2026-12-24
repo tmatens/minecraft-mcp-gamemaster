@@ -56,6 +56,7 @@ const game = {
     const path = /^data get entity \w+ (\S+)/.exec(command)?.[1] ?? "";
     const values: Record<string, string> = { Pos: "[10.5d, 64.0d, -3.2d]", Health: "20.0f", foodLevel: "20", XpLevel: "7", Dimension: '"minecraft:overworld"' };
     if (path) return values[path] ? `Player has the following entity data: ${values[path]}` : "Found no elements";
+    if (command.startsWith("dialog show")) return "Displayed dialog to player";
     if (command.startsWith("clear ")) return "No items were found on player";
     return command.startsWith("execute if") ? "Test failed" : "";
   },

@@ -75,6 +75,8 @@ Together they let the character invent its own version of an event from parts yo
 
 **Long events.** An event with more than ten seconds of waiting runs in the background, and the character is told how it ended. Every check it has reached is asked again every two seconds while it waits. The event stops, and is not reported as won, when its player dies or leaves, or the last player of a team does. This needs the game's death messages to be on.
 
+**Repeat.** `repeat` holds up to five commands that run once a second during the waits of a long event. The example fight uses it to show the boss's health in a bar at the top of the screen, for everybody within 48 blocks.
+
 **Cleanup.** `cleanup` runs before the first step and at the end, even when a step fails. If the player has left or the server does not answer, the cleanup stays owed and runs when that player is next online.
 
 **While an event runs,** the players in it cannot be moved, and `shoo_monsters` is refused because it would take the boss too.

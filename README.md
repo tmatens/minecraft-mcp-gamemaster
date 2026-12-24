@@ -14,6 +14,22 @@ Players talk to the character in Minecraft's own chat, the one you open with the
 
 > **Adult supervision required.** If children play, an adult should run the session and keep an eye on it. The limits here stop the character from doing harm in the game. They do not make an AI a safe unsupervised companion for a child. See [SECURITY.md](SECURITY.md#when-children-play).
 
+## Why use an LLM at all?
+
+It's fun, and it's a way for me to experiment with the technology with my kids.
+
+Much of this is ordinary code. Boss fights, treasure hunts, prize limits and safety checks run in the gateway, and they work the same way every time. If you want a fixed set of quests started by fixed commands, a plugin or a datapack will do that for less money and with less to go wrong.
+
+The LLM handles the conversation:
+
+- **Players type whatever they want.** Kids misspell things, change the subject and ask for things nobody planned for. A script needs a command or a keyword for each one.
+- **It makes up new things from the parts it has.** A player can describe a boss, and the character picks the name, the looks, the strength and the surprises from what the config allows.
+- **It remembers and follows up.** It keeps notes, so it can bring up a bet from yesterday or a task that was never finished.
+- **It reacts to what is happening.** It can offer help after a bad death, make the next fight easier, or suggest that two players team up.
+- **It stays in character.** The answers are written for the moment, so they don't repeat like lines from a list.
+
+This has costs. It uses your Claude account, an answer takes a few seconds, and it can misunderstand or say something wrong. That is why the character can only ask for actions, and the gateway decides what is allowed. An LLM is good at working out what a player wants, and I don't want it to be the thing that enforces the rules.
+
 ## How it works
 
 ![Minecraft sends chat to the gateway, which passes it to Claude Code and its MCP channel. Claude sends actions back, and the gateway passes on only the allowed ones.](docs/how-it-works.svg)
@@ -117,7 +133,7 @@ Two files define the character, and neither is code:
 
 | | Actions |
 |---|---|
-| Talk | speak to everyone or one player, show a title in big letters, play a sound, show particles |
+| Talk | speak to everyone or one player, show a title in big letters, open a menu with buttons to click, play a sound, show particles |
 | Look | list who is online; check health, food, level and position; see what a player wears and holds; count items they carry; find the nearest structure or biome; list recent deaths |
 | Help | heal, feed, give an effect such as night vision, clear the monsters around a player who keeps dying |
 | Move | to a named place, to another player, or back to where the player died |
