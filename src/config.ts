@@ -162,6 +162,11 @@ export const configSchema = z.strictObject({
   character: z.strictObject({
     name: z.string().regex(/^[A-Za-z0-9_ ]{1,24}$/),
     colour: colour.default("yellow"),
+    /**
+     * The tag of a creature or armour stand in the world that is the character's body. It turns to
+     * face a player nearby who writes in chat.
+     */
+    body: z.string().regex(/^[A-Za-z0-9_.-]{1,32}$/, "use the tag you gave it").optional(),
     /** Said once in game chat when a player is online and nobody has been playing the character for two minutes. */
     away_message: z.string().min(1).max(200).optional(),
     /**

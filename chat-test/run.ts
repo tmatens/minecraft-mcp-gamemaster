@@ -67,7 +67,7 @@ const game = {
     // Flat, open land, and both of them close together.
     if (command.endsWith("data get entity @s Pos")) return `Player has the following entity data: ${values["Pos"]}`;
     if (command.startsWith("data get entity @e[type=minecraft:marker")) return "Marker has the following entity data: 64.0d";
-    if (command.includes(" if loaded ") || command.includes(" unless block ") || /if entity @a\[name=\w+,distance=/.test(command)) return "Test passed";
+    if (command.includes(" if loaded ") || command.includes(" unless block ") || command.includes(" if block ~ ") || /if entity @a\[name=\w+,distance=/.test(command)) return "Test passed";
     return command.startsWith("execute if") ? "Test failed" : "";
   },
 };

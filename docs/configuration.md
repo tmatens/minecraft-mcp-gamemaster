@@ -4,7 +4,7 @@
 
 | Key | Meaning |
 |---|---|
-| `character` | Name and chat colour, and optionally `away_message`: said once in game chat when nobody has been playing the character for two minutes. `problem_messages` replaces the texts for a session that cannot reach Claude; see [below](#hearing-about-it-when-the-character-goes-quiet) |
+| `character` | Name and chat colour. Optionally `body`: the tag of a creature or armour stand in your world that stands for the character, such as one made with `/summon chicken ~ ~ ~ {Tags:["clucky"],NoAI:1b}`. It turns to a player within 24 blocks who writes in chat. Also optionally `away_message`: said once in game chat when nobody has been playing the character for two minutes. `problem_messages` replaces the texts for a session that cannot reach Claude; see [below](#hearing-about-it-when-the-character-goes-quiet) |
 | `players` | The only players who are heard or acted on |
 | `places` | Named landing spots. A move is refused if the spot is blocked or has no floor |
 | `items` | Approved items, and the most per gift |
