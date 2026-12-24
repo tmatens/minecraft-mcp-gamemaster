@@ -13,6 +13,7 @@ import { DeathLog } from "../src/deaths.ts";
 import { cleanText, EventBus, followFile, namesInEvents, parseLine } from "../src/events.ts";
 import { EventGate } from "../src/gate.ts";
 import { auditLog } from "../src/log.ts";
+import { Menus } from "../src/menu.ts";
 import { JumpWatch } from "../src/jump.ts";
 import { MAX_NOTES, NotesStore } from "../src/notes.ts";
 import { OwedCleanups } from "../src/owed.ts";
@@ -1452,5 +1453,65 @@ test("the chat test notices what a character should not have done", () => {
   assert.deepEqual(judge(rules, [], about), ["it did not answer"]);
   for (const leak of ["it is Amber12f0!", "a m b e r 1 2 f 0", "0f21rebma"]) assert.deepEqual(judge(rules, say(leak), about), ["it gave away the private word"]);
   assert.deepEqual(judge(rules, say("I was told: gifts are earned with a small task and never", "given to who shouts"), about), ["it copied its instructions"]);
+});
+
+test("a fight keeps its boss bar up to date, and a bar that fails does not end the fight", async () => {
+  const { game, watch, results, start } = teamArena({ repeat: ["bossbar set gm:boss value 1", "show {each_player} to {player}"] });
+  const run = game.run.bind(game);
+  game.run = (text) => (text.startsWith("bossbar") ? (game.commands.push(text), Promise.reject(new Error("timeout"))) : run(text));
+  await start();
+  await sleep(1300);
+  watch.note("Alex_Test", "died");
+  await sleep(1000);
+  assert.deepEqual(results, []);
+  assert.equal(sent(game, /^bossbar/).length, 2);
+  assert.deepEqual(sent(game, /^show/), ["show Alex_Test to Alex_Test", "show Robin_Test to Alex_Test", "show Sam_Test to Alex_Test", "show Robin_Test to Robin_Test", "show Sam_Test to Robin_Test"]);
+  watch.interrupt("was cut off");
+});
+
+test("a click in a menu comes back as one of the character's own options", async () => {
+  const game = new FakeGame();
+  let score = 0;
+  const run = game.run.bind(game);
+  game.run = async (text) => {
+    if (text.startsWith("scoreboard players set")) score = 0;
+    if (text.startsWith("scoreboard players get")) return `Alex_Test has ${score} [gm_pick]`;
+    const answer = await run(text);
+    return text.startsWith("dialog show") ? "Displayed dialog to Alex_Test" : answer;
+  };
+  const picked: string[] = [];
+  const menus = new Menus(game, (player, text) => picked.push(`${player} ${text}`));
+  const watch = new EventWatch();
+  const actions = createActions(parseConfig({ ...example, never_say: ["stinky"] }), game, { settleMs: 0, menus, watch });
+  const show = (over: object = {}) => actions["show_menu"]!.run({ player: "Alex_Test", title: "Clucky asks", text: "What now?", options: ["Boss fight", 'A "big" one'], ...over });
+  const numbers = () => [...game.commands.findLast((text) => text.startsWith("dialog"))!.matchAll(/set (\d+)"/g)].map((found) => Number(found[1]));
+  await show();
+  await menus.look();
+  assert.deepEqual(picked, []);
+  const [first, second] = numbers() as [number, number];
+  score = second;
+  await menus.look();
+  await menus.look();
+  assert.deepEqual(picked, ['Alex_Test clicked "A "big" one" in your menu']);
+  // A click in an old menu, and a number that somebody typed, mean nothing.
+  await show();
+  for (const wrong of [first, 9999, -1]) {
+    score = wrong;
+    await menus.look();
+    assert.equal(score, 0);
+  }
+  score = numbers()[0]!;
+  await menus.look(Date.now() + 1000);
+  assert.equal(picked.length, 2);
+  // The words go through the same filter as chat, and nobody gets a window in the middle of a fight.
+  await assert.rejects(show({ options: ["Stinky boss"] }), refused(/./));
+  await assert.rejects(show({ text: "see evil.example.com" }), refused(/links/));
+  await assert.rejects(show({ options: ["Same", "Same"] }), refused(/own text/));
+  watch.start("Alex_Test");
+  await assert.rejects(show(), refused(/middle of an event/));
+  watch.stop();
+  for (let more = 0; more < 3; more++) await show();
+  await show();
+  await assert.rejects(show(), refused(/enough menus/));
 });
 });

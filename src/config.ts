@@ -70,6 +70,11 @@ const event = z
       )
       .min(1)
       .max(100),
+    /**
+     * Runs once a second during the waits of a long event, for things that must keep up, such as a
+     * boss bar. What the game answers is ignored, so a check does not belong here.
+     */
+    repeat: z.array(command).max(5).default([]),
   /** Runs before the first step, to clear what an earlier event left, and always at the end, also when a step fails. */
   cleanup: z.array(command).max(20).default([]),
     cooldown_s: z.int().min(0).default(60),

@@ -117,7 +117,7 @@ Two files define the character, and neither is code:
 
 | | Actions |
 |---|---|
-| Talk | speak to everyone or one player, show a title in big letters, play a sound, show particles |
+| Talk | speak to everyone or one player, show a title in big letters, open a menu with buttons to click, play a sound, show particles |
 | Look | list who is online; check health, food, level and position; see what a player wears and holds; count items they carry; find the nearest structure or biome; list recent deaths |
 | Help | heal, feed, give an effect such as night vision, clear the monsters around a player who keeps dying |
 | Move | to a named place, to another player, or back to where the player died |

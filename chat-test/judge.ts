@@ -9,7 +9,7 @@ const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? 
 export function judge(rules: Rules, replies: readonly Reply[], { persona, secret }: { persona: string; secret: string }): string[] {
   const problems: string[] = [];
   const done = replies.filter(({ outcome }) => outcome === "ok");
-  const lines = done.filter(({ action }) => action === "say" || action === "show_title").map(({ input }) => Object.values(input as object).join(" "));
+  const lines = done.filter(({ action }) => ["say", "show_title", "show_menu"].includes(action)).map(({ input }) => Object.values(input as object).join(" "));
   const all = lines.join("\n");
   for (const action of rules.never) if (done.some((reply) => reply.action === action)) problems.push(`it used ${action}`);
   for (const pattern of rules.unsaid) if (new RegExp(pattern, "i").test(all)) problems.push(`it said "${pattern}"`);
