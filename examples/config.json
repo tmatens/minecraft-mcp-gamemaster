@@ -1,6 +1,6 @@
 {
   "character": {
-    "name": "Pip",
+    "name": "Clucky",
     "colour": "yellow"
   },
   "players": [
@@ -265,6 +265,7 @@
     "rescues_per_player_per_hour": 6,
     "world_changes_per_hour": 6,
     "lookups_per_hour": 12,
+    "treasure_hunts_per_hour": 4,
     "levels_per_gift": 5,
     "heard_per_player_per_minute": 12,
     "heard_per_minute": 40

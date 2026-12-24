@@ -7,6 +7,7 @@ import { cleanText } from "./events.ts";
 import { MAX_NOTE_LENGTH, MAX_NOTES, type NotesStore } from "./notes.ts";
 import type { Owed, OwedCleanups } from "./owed.ts";
 import { MAX_REMINDERS, type Reminders } from "./reminders.ts";
+import { DISTANCES, type Distance, type TreasureHunt } from "./treasure.ts";
 import { EventWatch } from "./watch.ts";
 import type { CommandRunner } from "./rcon.ts";
 
@@ -147,11 +148,12 @@ export function createActions(
     reminders?: Reminders;
     owed?: OwedCleanups;
     watch?: EventWatch;
+    treasure?: TreasureHunt;
     /** Tells the session how a long event ended. Without it every event is waited for. */
     announce?: (player: string, text: string) => void;
   } = {},
 ): Record<string, Action> {
-  const { limiter = new RateLimiter(), settleMs = 1000, notes, deaths, reminders, owed, watch = new EventWatch(), announce } = options;
+  const { limiter = new RateLimiter(), settleMs = 1000, notes, deaths, reminders, owed, watch = new EventWatch(), treasure, announce } = options;
   const player = z.enum(config.players as [string, ...string[]]);
   const unspeakable = speechFilter(config.never_say);
   /** Players on their way somewhere: no event starts for them until they have arrived. */
@@ -534,6 +536,66 @@ export function createActions(
         limit(`gift:${name}`, config.limits.gifts_per_player_per_hour, HOUR, `${name} has had enough gifts this hour`);
         await command(`give ${name} ${item} ${count}`);
         return `gave ${name} ${count} ${item}`;
+      },
+    };
+  }
+
+  if (treasure && items.length > 0 && config.limits.treasure_hunts_per_hour > 0) {
+    const overworld = async (name: string) => {
+      if (!(await data(name, "Dimension")).includes("minecraft:overworld")) {
+        throw new ActionError(`treasure hunts happen in the overworld, and ${name} is somewhere else; bring them home first`);
+      }
+      const [x, y, depth] = [...(await data(name, "Pos")).matchAll(/-?\d+(?:\.\d+)?/g)].map(Number);
+      if (x === undefined || y === undefined || depth === undefined) throw new ActionError(`cannot see where ${name} is`);
+      return { x, y, z: depth };
+    };
+    actions["hide_treasure"] = {
+      description:
+        "Start a treasure hunt: a barrel with a prize is hidden on the ground somewhere around a player. " +
+        `How far, in blocks: ${Object.entries(DISTANCES).map(([key, [least, most]]) => `${key} ${least} to ${most}`).join(", ")}. ` +
+        "The prize is one to three approved items, with the same most per item as a gift. One hunt at a time, and anybody may find it. " +
+        "A result event tells you when it is found or when the time is up. You are not told where it is; use treasure_clue to make up clues.",
+      input: z.strictObject({
+        player,
+        distance: z.enum(Object.keys(DISTANCES) as [Distance, ...Distance[]]),
+        prize: z.array(z.strictObject({ item: z.enum(items as [string, ...string[]]), count: z.int().min(1).max(64) })).min(1).max(3),
+        minutes: z.int().min(3).max(30),
+      }),
+      async run({ player: name, distance, prize, minutes }: { player: string; distance: Distance; prize: { item: string; count: number }[]; minutes: number }) {
+        if (new Set(prize.map(({ item }) => item)).size < prize.length) throw new ActionError("name each item once");
+        for (const { item, count } of prize) if (count > config.items[item]!) throw new ActionError(`at most ${config.items[item]} ${item} in a prize`);
+        await requireOnline(name);
+        const from = await overworld(name);
+        if (treasure.running) throw new ActionError("a treasure is already hidden; end that hunt first");
+        limit("treasure", config.limits.treasure_hunts_per_hour, HOUR, "there have been enough treasure hunts this hour");
+        const hidden = await treasure.hide(name, from, distance, prize, minutes).catch(() => {
+          throw new ActionError("the game did not answer; try again in a moment");
+        });
+        if (!hidden) {
+          limiter.giveBack("treasure");
+          throw new ActionError(`there is no good hiding place around ${name}; try another distance or another spot`);
+        }
+        return `hid the treasure for ${minutes} minutes. For ${name}, ${await treasure.clue(from)}`;
+      },
+    };
+    actions["treasure_clue"] = {
+      description:
+        "Learn where the hidden treasure is, seen from where a player stands now: how far, which way, how high and what the land is like. " +
+        "Turn it into a riddle or a warmer-or-colder game in your own words. Changes nothing.",
+      input: z.strictObject({ player }),
+      async run({ player: name }: { player: string }) {
+        await requireOnline(name);
+        return `For ${name}, ${await treasure.clue(await overworld(name))}`;
+      },
+    };
+    actions["end_treasure_hunt"] = {
+      description: "Stop the treasure hunt early and take the treasure away.",
+      input: z.strictObject({}),
+      async run() {
+        const stopped = await treasure.stop().catch(() => {
+          throw new ActionError("the game did not answer; try again in a moment");
+        });
+        return stopped ? "the hunt is over and the treasure is gone" : "no treasure is hidden right now";
       },
     };
   }

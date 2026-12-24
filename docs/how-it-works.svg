@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 210" role="img" aria-labelledby="t d" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title id="t">How it works</title>
+  <desc id="d">Minecraft sends chat messages to the gateway, which passes them to Claude Code through its MCP channel. Claude sends actions back to the gateway, which checks each one and passes the allowed ones to Minecraft.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M0 0 10 5 0 10z" fill="#374151"/>
+    </marker>
+  </defs>
+  <rect width="860" height="210" rx="12" fill="#ffffff" stroke="#d1d5db"/>
+  <g stroke-width="2">
+    <rect x="24" y="60" width="180" height="90" rx="10" fill="#dcfce7" stroke="#15803d"/>
+    <rect x="340" y="60" width="180" height="90" rx="10" fill="#fef3c7" stroke="#b45309"/>
+    <rect x="656" y="60" width="180" height="90" rx="10" fill="#e0e7ff" stroke="#4338ca"/>
+  </g>
+  <g text-anchor="middle" fill="#111827">
+    <g font-size="21" font-weight="700">
+      <text x="114" y="100">Minecraft</text>
+      <text x="430" y="100">Gateway</text>
+      <text x="746" y="92">Claude Code</text>
+    </g>
+    <g font-size="15">
+      <text x="114" y="126">players chat</text>
+      <text x="430" y="126">checks every action</text>
+      <text x="746" y="115">plays the character</text>
+      <text x="746" y="136" font-size="13">+ MCP channel</text>
+    </g>
+    <g font-size="15">
+      <text x="272" y="76">chat</text>
+      <text x="588" y="76">chat</text>
+      <text x="588" y="148">actions</text>
+      <text x="272" y="148">allowed</text>
+      <text x="272" y="166">actions</text>
+    </g>
+  </g>
+  <g stroke="#374151" stroke-width="2" fill="none" marker-end="url(#a)">
+    <path d="M208 86H336"/>
+    <path d="M524 86H652"/>
+    <path d="M652 126H524"/>
+    <path d="M336 126H208"/>
+  </g>
+</svg>
