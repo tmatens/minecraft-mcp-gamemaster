@@ -15,6 +15,16 @@
 | `never_say` | Words or phrases the character must not say. Anything that looks like a link, a server address or an email address is refused too |
 | `limits` | Actions per minute; gifts, heals, moves, effects and rescues per player per hour; world changes and searches per hour; experience levels per gift (0 turns that off). Also how many chat lines and other events reach the session each minute, per player and in total; the rest are dropped, which caps what a flood of chat can cost you |
 
+## Treasure hunts
+
+Set `treasure_hunts_per_hour` in `limits` to let the character hide a barrel with one to three approved items on the ground near a player. It is off by default, because it puts a block into your world for a while.
+
+- The barrel goes into empty air on solid ground in the overworld, 12 to 100 blocks away. It never replaces a block, and it is taken away when it has been emptied, when the time runs out, or when the character ends the hunt.
+- The character is not told the coordinates. `treasure_clue` gives it the distance, the direction, the height and the kind of land, seen from a player, so it can make up riddles.
+- The barrel sparkles for a player within 14 blocks.
+- A result event says when it was found and which players were next to it.
+- If a player puts something of their own in the barrel, it stays.
+
 ## Events
 
 An event is a list of steps the character can start by name. The commands in it run with full server rights, so review them like code. The boss fight in [`examples/config.json`](../examples/config.json) shows everything below.
@@ -89,7 +99,7 @@ The gateway is configured with environment variables:
 | `RCON_HOST`, `RCON_PORT` | `127.0.0.1`, `25575` |
 | `GAMEMASTER_HOST`, `GAMEMASTER_PORT` | `127.0.0.1`, `8765` |
 | `GAMEMASTER_AUDIT_FILE` | standard output only. With a file, the log goes to both, so it outlives the container; the file is limited to 20 MB, plus one older file. One line for everything the session heard and for every action, so it reads as a transcript |
-| `GAMEMASTER_DATA_DIR` | not set: the character has no notes, and death spots and owed event cleanups are forgotten when the gateway restarts |
+| `GAMEMASTER_DATA_DIR` | not set: the character has no notes, and death spots, owed event cleanups and a hidden treasure are forgotten when the gateway restarts |
 
 ## Hearing about it when the character goes quiet
 

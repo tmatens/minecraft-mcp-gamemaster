@@ -2,12 +2,12 @@
 
 Let Claude play a character on your Minecraft server, without giving it control of the server.
 
-Players talk to the character in Minecraft's own chat, the one you open with the T key. They install nothing. It answers, hands out small tasks and prizes, helps a player who is stuck, and invents boss fights from parts you approved.
+Players talk to the character in Minecraft's own chat, the one you open with the T key. They install nothing. It answers, hands out small tasks and prizes, helps a player who is stuck, hides treasure, and invents boss fights for one player or a team from parts you approved.
 
 ```text
-<Alex_Test> pip i keep dying to zombies :(
-<Pip>       Bawk! Not on my watch! *flaps wildly*       (the zombies near Alex vanish)
-<Pip>       Safe now. Bring me 8 oak logs and I have a prize for you!
+<Alex_Test> clucky i keep dying to zombies :(
+<Clucky>    Bawk! Not on my watch! *flaps wildly*       (the zombies near Alex vanish)
+<Clucky>    Safe now. Bring me 8 oak logs and I have a prize for you!
 ```
 
 > **Early prototype.** It relies on Claude Code [channels](https://code.claude.com/docs/en/channels), which are a research preview.
@@ -16,16 +16,9 @@ Players talk to the character in Minecraft's own chat, the one you open with the
 
 ## How it works
 
-```mermaid
-flowchart LR
-  mc["<b>Minecraft</b><br/>players chat"]
-  gw["<b>Gateway</b><br/>checks every action"]
-  cc["<b>Claude</b><br/>plays the character"]
-  mc -->|messages| gw -->|messages| cc
-  cc -->|actions| gw -->|allowed actions| mc
-```
+![Minecraft sends chat to the gateway, which passes it to Claude. Claude sends actions back, and the gateway passes on only the allowed ones.](docs/how-it-works.svg)
 
-1. A player types a message in Minecraft chat, for example `pip i'm lost`. The Minecraft server writes every chat message to its log file, and the gateway reads it there.
+1. A player types a message in Minecraft chat, for example `clucky i'm lost`. The Minecraft server writes every chat message to its log file, and the gateway reads it there.
 2. If the player is on your list, the gateway sends the message to the Claude Code session on your computer.
 3. Claude decides what the character does, and picks from a fixed list of actions such as `say`, `heal` or `send_to_place`.
 4. Claude Code sends that action to the gateway, with a secret token that proves where it came from.
@@ -86,7 +79,7 @@ GAMEMASTER_TOKEN_FILE=examples/secrets/gateway_token \
 
 Claude Code asks you to confirm the development channel, because this one is not on its approved list. The first time, it also asks whether to trust the empty folder the session runs in. The startup notice may say "no MCP server configured with that name". With Claude Code 2.1.357 events arrived anyway.
 
-**6. Say hello.** In Minecraft, choose Multiplayer, then Direct Connection, and join `localhost`. Press T, type `hello pip` and press Enter. The answer shows up in the same chat, and you can watch Claude work in the terminal.
+**6. Say hello.** In Minecraft, choose Multiplayer, then Direct Connection, and join `localhost`. Press T, type `hello clucky` and press Enter. The answer shows up in the same chat, and you can watch Claude work in the terminal.
 
 To stop, exit Claude Code and run `docker compose -f examples/compose.yml down`. Your world is kept.
 
@@ -128,7 +121,8 @@ Two files define the character, and neither is code:
 | Look | list who is online; check health, food, level and position; see what a player wears and holds; count items they carry; find the nearest structure or biome; list recent deaths |
 | Help | heal, feed, give an effect such as night vision, clear the monsters around a player who keeps dying |
 | Move | to a named place, to another player, or back to where the player died |
-| Reward | give an approved item, give experience levels, run an event you scripted |
+| Reward | give an approved item, give experience levels |
+| Play | run an event you scripted, such as a boss fight for one player or a team; hide a treasure and give clues |
 | World | change the time of day or the weather |
 | Remember | keep short notes from one session to the next, and set a reminder to come back to something later |
 

@@ -153,6 +153,8 @@ export const configSchema = z.strictObject({
       lookups_per_hour: z.int().min(0).default(12),
       /** Experience levels in one gift. 0 turns the action off. They count as gifts. */
       levels_per_gift: z.int().min(0).max(100).default(0),
+      /** Treasure hunts put a barrel with approved items into the world for a while. 0 turns them off. */
+      treasure_hunts_per_hour: z.int().min(0).max(60).default(0),
       /** Events passed to the session. More than this is dropped before the model sees it. */
       heard_per_player_per_minute: z.int().min(1).max(600).default(12),
       heard_per_minute: z.int().min(1).max(600).default(40),

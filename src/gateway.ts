@@ -12,6 +12,7 @@ import { NotesStore } from "./notes.ts";
 import { OwedCleanups } from "./owed.ts";
 import { Rcon } from "./rcon.ts";
 import { Reminders } from "./reminders.ts";
+import { TreasureHunt } from "./treasure.ts";
 import { EventWatch } from "./watch.ts";
 import { createGateway, type AuditEntry, type HeardEntry } from "./server.ts";
 
@@ -63,6 +64,8 @@ const reminders = new Reminders((text) => pass({ type: "reminder", player: "", t
 
 const watch = new EventWatch();
 const announce = (player: string, text: string) => pass({ type: "result", player, text });
+const treasure = new TreasureHunt(rcon, config.players, announce, dataDir ? join(dataDir, "treasure.json") : undefined);
+treasure.watch();
 const ownNames = namesInEvents(config.events);
 
 const { name: characterName, colour, away_message: awayMessage, problem_messages: problemMessages } = config.character;
@@ -120,7 +123,7 @@ const stopFollowing = followFile(
 
 const server = createGateway({
   token: readSecret(requireEnv("GAMEMASTER_TOKEN_FILE"), 32),
-  actions: createActions(config, rcon, { notes, deaths, reminders, owed, watch, announce }),
+  actions: createActions(config, rcon, { notes, deaths, reminders, owed, watch, treasure, announce }),
   bus,
   onConnect: () => attendance.arrived(),
   status: async (askPlaying) => ({
@@ -152,6 +155,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     clearInterval(attendanceTimer);
     stopFollowing();
     reminders.close();
+    treasure.close();
     rcon.close();
     server.close();
     server.closeAllConnections();
