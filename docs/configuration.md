@@ -79,6 +79,8 @@ Together they let the character invent its own version of an event from parts yo
 
 **Quiet menus.** After a click in a menu, the game shows the player a line such as "Triggered [gm_pick]". Set `"quiet_menus": true` at the top level to hide it. This turns off the game rule `send_command_feedback` for the whole server, so players also stop seeing the answers to commands they type themselves. The gateway still gets its answers.
 
+**Consent.** For an event that can hurt or annoy, set `consent` to a question, for example `"consent": "Launch you {blocks} blocks up?"`. The gateway then opens that question on the screen of every player who takes part, and starts the event only after each of them has clicked Yes. The character cannot answer for them. A yes lasts two minutes, counts once, and only for the numbers, choices and players that were asked about. Moving a player to another player works the same way, unless the player who is moved just wrote the other one's name in chat.
+
 **Cleanup.** `cleanup` runs before the first step and at the end, even when a step fails. If the player has left or the server does not answer, the cleanup stays owed and runs when that player is next online.
 
 **While an event runs,** the players in it cannot be moved, and `shoo_monsters` is refused because it would take the boss too.

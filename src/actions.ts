@@ -11,6 +11,7 @@ import { MAX_REMINDERS, type Reminders } from "./reminders.ts";
 import { type Menus, MOST_OPTIONS } from "./menu.ts";
 import { DISTANCES, type Distance, type TreasureHunt } from "./treasure.ts";
 import { EventWatch } from "./watch.ts";
+import type { Consent } from "./consent.ts";
 import type { CommandRunner } from "./rcon.ts";
 
 /** A refusal or failure that is safe to show to the model. */
@@ -51,6 +52,14 @@ export class RateLimiter {
 
 // Anything shaped like name.tld, an address with a port, or an email. Wide on purpose: a refused
 // line costs the character one rephrase, a posted link is seen by a child.
+const ENDINGS = "com|net|org|gg|io|xyz|tv";
+// The usual ways to write a link past a filter: "x.gg", "evil .com", "evil. com" and "evil dot com". Only
+// with a well-known ending, and "You won. GG" has to stay possible.
+const DISGUISED = new RegExp(
+  `[\\p{L}\\p{N}-]\\.(?:${ENDINGS})(?![\\p{L}\\p{N}])|[\\p{L}\\p{N}]\\s+\\.\\s?(?:${ENDINGS})(?![\\p{L}\\p{N}])` +
+    `|[\\p{L}\\p{N}]\\.\\s+(?:com|org|xyz)(?![\\p{L}\\p{N}])|\\bdot\\s+(?:com|net|org|gg|io|xyz)(?![\\p{L}\\p{N}])`,
+  "iu",
+);
 const LINK =
   /https?:\/\/|\bwww\.|[\p{L}\p{N}-]{2,}\.\p{L}{2,}(?![\p{L}.])|\b\d{1,3}(?:\.\d{1,3}){3}\b|[^\s@]+@[^\s@]+\.\p{L}{2,}/iu;
 
@@ -61,7 +70,8 @@ export function speechFilter(neverSay: readonly string[]): (text: string) => str
   return (text) => {
     // Checked both as it will be shown and with invisible characters taken out, so neither form slips a word through.
     for (const form of [spoken(text), text.replace(/[\p{C}\u2028\u2029]/gu, "")]) {
-      if (LINK.test(form)) return "the character does not post links or addresses; say it without one";
+      const dotted = form.replace(/[\u3002\uff0e\uff61]/g, ".");
+      if (LINK.test(dotted) || DISGUISED.test(dotted)) return "the character does not post links or addresses; say it without one";
       if (banned?.test(form)) return "that line uses a word the owner does not allow; say it another way";
     }
     return undefined;
@@ -153,11 +163,12 @@ export function createActions(
     treasure?: TreasureHunt;
     jumps?: JumpWatch;
     menus?: Menus;
+    consent?: Consent;
     /** Tells the session how a long event ended. Without it every event is waited for. */
     announce?: (player: string, text: string) => void;
   } = {},
 ): Record<string, Action> {
-  const { limiter = new RateLimiter(), settleMs = 1000, notes, deaths, reminders, owed, watch = new EventWatch(), treasure, jumps, menus, announce } = options;
+  const { limiter = new RateLimiter(), settleMs = 1000, notes, deaths, reminders, owed, watch = new EventWatch(), treasure, jumps, menus, consent, announce } = options;
   const player = z.enum(config.players as [string, ...string[]]);
   const unspeakable = speechFilter(config.never_say);
   /** Players on their way somewhere: no event starts for them until they have arrived. */
@@ -165,6 +176,22 @@ export function createActions(
   // A player who is moved away half-way leaves the event's creatures behind in chunks nobody has loaded.
   const notMidEvent = (name: string) => {
     if (watch.playing.includes(name)) throw new ActionError(`${name} is in the middle of an event; wait until it ends`);
+  };
+
+  /**
+   * Asks the players who have not said yes to this yet, each on their own screen. Returns undefined
+   * when all of them have, and otherwise what the character has to wait for.
+   */
+  const waitForYes = async (names: readonly string[], what: string, question: string): Promise<string | undefined> => {
+    const missing = names.filter((name) => !consent?.has(name, what));
+    if (missing.length === 0) return undefined;
+    if (!consent) throw new ActionError("this needs a yes from the player, and the gateway cannot ask for one");
+    for (const name of missing) {
+      if (watch.playing.includes(name)) throw new ActionError(`${name} is in the middle of an event; wait until it ends`);
+      limit(`consent:${name}`, 6, 5 * MINUTE, `${name} has been asked often enough for now`);
+      if (!(await consent.ask(name, what, config.character.name, question))) throw new ActionError(`the game could not ask ${name}; try again in a moment`);
+    }
+    return `waiting for a yes from ${missing.join(" and ")}: nothing has happened yet. The question is on their screen. A choice event tells you what they click; after a yes, do this again with exactly the same input.`;
   };
 
   const command = async (text: string): Promise<string> => {
@@ -382,15 +409,21 @@ export function createActions(
     },
     send_to_player: {
       description:
-        "Move one player to where another player is standing. Only move the player who asked to be moved, " +
-        "and only to a player who is fine with the visit.",
+        "Move one player to where another player is standing, and only to a player who is fine with the visit. " +
+        "Unless the player who is moved just wrote the other one's name in chat, the gateway asks them for a yes on their screen first. " +
+        "That window covers their screen, so ask in chat first if they may be fighting.",
       input: z.strictObject({ player, to: player }),
       async run({ player: name, to }: { player: string; to: string }) {
         if (name === to) throw new ActionError("that is the same player");
         notMidEvent(name);
         const here = await online();
         for (const each of [name, to]) if (!here.includes(each)) throw new ActionError(`${each} is not online`);
+        if (!consent?.named(name, to)) {
+          const wait = await waitForYes([name], `move to ${to}`, `Go to ${to} now?`);
+          if (wait) return wait;
+        }
         limit(`move:${name}`, config.limits.moves_per_player_per_hour, HOUR, `${name} has been moved enough this hour`);
+        consent?.use(name, `move to ${to}`);
         await command(`effect give ${name} minecraft:resistance 30 4 true`);
         notMidEvent(name);
         await command(`tp ${name} ${to}`);
@@ -612,6 +645,7 @@ export function createActions(
       const choices = Object.entries(event.choices).map(([key, options]) => `${key} = ${Object.keys(options).join(" | ")}`);
       const texts = Object.entries(event.texts).map(([key, { max_length }]) => `${key} = your own words, up to ${max_length} characters`);
       const details = [
+        ...(event.consent ? ["the gateway first asks the player for a yes on their screen"] : []),
         ...(event.max_players > 1 ? [`for 1 to ${event.max_players} players together`] : []),
         ...(numbers.length > 0 ? [`numbers: ${numbers.join(", ")}`] : []),
         ...(choices.length + texts.length > 0 ? [`choices: ${[...texts, ...choices].join("; ")}`] : []),
@@ -708,6 +742,24 @@ export function createActions(
           for (const key of taken) limiter.giveBack(key);
           const seconds = limiter.secondsLeft(cooldown, event.cooldown_s * 1000);
           throw new ActionError(`${eventName} is cooling down for ${member}; it can run again in ${seconds} seconds`);
+        }
+        if (event.consent) {
+          const question = fill(event.consent);
+          // For these very numbers and choices: a yes to 50 blocks is not a yes to 500.
+          const what = JSON.stringify([eventName, question, Object.entries(numbers).sort(), Object.entries(choices).sort(), [...team].sort()]);
+          let wait: string | undefined = "";
+          try {
+            wait = await waitForYes(team, what, question);
+          } finally {
+            if (wait !== undefined) for (const key of taken) limiter.giveBack(key);
+          }
+          if (wait !== undefined) return wait;
+          // Something else may have started while the question was put.
+          if (watch.player) {
+            for (const key of taken) limiter.giveBack(key);
+            throw new ActionError("another event is still running; try again when it has finished");
+          }
+          for (const member of team) consent!.use(member, what);
         }
         watch.start(...team);
         let acted = false;

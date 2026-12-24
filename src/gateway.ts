@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { Attendance, type Absence } from "./attendance.ts";
 import { setTimeout as sleep } from "node:timers/promises";
 import { loadConfig, readSecret, requireEnv } from "./config.ts";
+import { Consent } from "./consent.ts";
 import { DeathLog, parseDeathLocation } from "./deaths.ts";
 import { EventBus, followFile, namesInEvents, parseLine, type ParsedEvent } from "./events.ts";
 import { EventGate } from "./gate.ts";
@@ -71,6 +72,7 @@ treasure.watch();
 const jumps = new JumpWatch(rcon, announce);
 const menus = new Menus(rcon, (player, text) => pass({ type: "choice", player, text }), config.quiet_menus);
 menus.watch();
+const consent = new Consent(menus);
 const ownNames = namesInEvents(config.events);
 
 const { name: characterName, colour, away_message: awayMessage, problem_messages: problemMessages } = config.character;
@@ -105,6 +107,7 @@ const stopFollowing = followFile(
   (line) => {
     const event = parseLine(line, players, ownNames);
     if (!event) return;
+    if (event.type === "chat") consent.note(event.player, event.text);
     if (event.type === "chat" && attendance.heard(event.text) && attendance.absent) sayAway(attendance.absent);
     const gone = event.type === "death" ? "died" : event.type === "leave" ? "left the game" : undefined;
     if (gone) for (const one of [watch, jumps]) one.note(event.player, gone);
@@ -128,7 +131,7 @@ const stopFollowing = followFile(
 
 const server = createGateway({
   token: readSecret(requireEnv("GAMEMASTER_TOKEN_FILE"), 32),
-  actions: createActions(config, rcon, { notes, deaths, reminders, owed, watch, treasure, jumps, menus, announce }),
+  actions: createActions(config, rcon, { notes, deaths, reminders, owed, watch, treasure, jumps, menus, consent, announce }),
   bus,
   onConnect: () => attendance.arrived(),
   status: async (askPlaying) => ({

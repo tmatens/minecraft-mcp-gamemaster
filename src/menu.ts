@@ -6,7 +6,9 @@ const OPEN_MS = 120_000;
 /** Numbers per menu, so a click on an old menu is not taken for one on the new menu. */
 const STEP = 10;
 export const MOST_OPTIONS = 6;
-type Open = { base: number; options: string[]; until: number };
+/** Called for a click in place of the usual words, with the number of the button. Returns what the character hears. */
+type Picked = (index: number) => string;
+type Open = { base: number; options: string[]; until: number; picked: Picked | undefined };
 
 /**
  * Shows a player a window with buttons and hears which one they click. A click runs the game's own
@@ -44,7 +46,7 @@ export class Menus {
   }
 
   /** Texts are shown as they are, so the caller checks them first. Returns false when the game refuses. */
-  async show(player: string, title: string, text: string, options: string[], now = Date.now()): Promise<boolean> {
+  async show(player: string, title: string, text: string, options: string[], picked?: Picked, now = Date.now()): Promise<boolean> {
     this.#count = (this.#count + 1) % 10_000;
     const base = this.#count * STEP + STEP;
     // Set each time, so a new world needs no extra step.
@@ -56,10 +58,10 @@ export class Menus {
     const buttons = options.map((label, index) => `{label:${JSON.stringify(label)},action:{type:"minecraft:run_command",command:"trigger ${OBJECTIVE} set ${base + index}"}}`);
     const answer = await this.#rcon.run(
       `dialog show ${player} {type:"minecraft:multi_action",title:${JSON.stringify(title)},body:[{type:"minecraft:plain_message",contents:${JSON.stringify(text)}}],` +
-        `columns:1,pause:false,exit_action:{label:"Not now"},actions:[${buttons.join(",")}]}`,
+        `columns:1,pause:false,${picked ? "" : 'exit_action:{label:"Not now"},'}actions:[${buttons.join(",")}]}`,
     );
     if (!/^Displayed/.test(answer.trim())) return false;
-    this.#open.set(player, { base, options, until: now + OPEN_MS });
+    this.#open.set(player, { base, options, until: now + OPEN_MS, picked });
     return true;
   }
 
@@ -71,7 +73,7 @@ export class Menus {
       const label = menu.options[value - menu.base];
       if (label !== undefined) {
         this.#open.delete(player);
-        this.#tell(player, `clicked "${label}" in your menu`);
+        this.#tell(player, menu.picked?.(value - menu.base) ?? `clicked "${label}" in your menu`);
       } else if (value !== 0) {
         // An old menu, or a number typed by hand. It may be tried again.
         await this.#rcon.run(`scoreboard players set ${player} ${OBJECTIVE} 0`);
