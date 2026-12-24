@@ -2,7 +2,7 @@
   "name": "minecraft-mcp-gamemaster",
   "version": "0.2.0",
   "private": true,
-  "description": "Let Claude run a Minecraft character through a small, locked-down set of actions",
+  "description": "An AI game master for Minecraft Java servers: Claude plays an NPC that runs boss fights, treasure hunts and races",
   "license": "MIT",
   "type": "module",
   "engines": {
