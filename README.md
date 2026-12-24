@@ -4,11 +4,12 @@ Let Claude play a character on your Minecraft server, without giving it control 
 
 Players talk to the character in Minecraft's own chat, the one you open with the T key. They install nothing. It answers, hands out small tasks and prizes, helps a player who is stuck, hides treasure, and invents boss fights for one player or a team from parts you approved.
 
-```text
-<Alex_Test> clucky i keep dying to zombies :(
-<Clucky>    Bawk! Not on my watch! *flaps wildly*       (the zombies near Alex vanish)
-<Clucky>    Safe now. Bring me 8 oak logs and I have a prize for you!
-```
+| | |
+|---|---|
+| ![Minecraft chat: Alex asks, with spelling mistakes, for a treasure that is not too far away, and Clucky answers with a riddle](docs/screenshots/chat.jpg)<br>Ask in your own words. The treasure is really out there, and the riddle leads to it. | ![A window titled Clucky's Menu with buttons such as Treasure hunt, Boss fight and Chicken party](docs/screenshots/menu.jpg)<br>Or pick something from a menu. |
+| ![A large zombie called The Coop Crusher under cherry trees, with a health bar at the top of the screen](docs/screenshots/boss.jpg)<br>Fight a boss, with its health at the top of the screen. | ![The words Alex beat the boss, with fireworks, and Clucky cheering in chat](docs/screenshots/win.jpg)<br>Win, and it notices. |
+
+These are from a test server, with the [example character](examples/persona.md). Clucky wrote its own answers. I held the boss still for the picture.
 
 > **Early prototype.** It relies on Claude Code [channels](https://code.claude.com/docs/en/channels), which are a research preview.
 
