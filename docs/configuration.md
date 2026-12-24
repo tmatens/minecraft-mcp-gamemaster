@@ -219,7 +219,7 @@ The gateway is configured with environment variables:
 | `RCON_HOST`, `RCON_PORT` | `127.0.0.1`, `25575` |
 | `GAMEMASTER_HOST`, `GAMEMASTER_PORT` | `127.0.0.1`, `8765` |
 | `GAMEMASTER_AUDIT_FILE` | standard output only. With a file, the log goes to both, so it outlives the container; the file is limited to 20 MB, plus one older file. One line for everything the session heard and for every action, so it reads as a transcript |
-| `GAMEMASTER_DATA_DIR` | not set: the character has no notes, and death spots, race records, owed event cleanups, fight levels and a hidden treasure are forgotten when the gateway restarts |
+| `GAMEMASTER_DATA_DIR` | not set: the character has no notes, and reminders, death spots, race records, owed event cleanups, fight levels and a hidden treasure are forgotten when the gateway restarts |
 
 ## Hearing about it when the character goes quiet
 

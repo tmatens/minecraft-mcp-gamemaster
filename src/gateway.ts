@@ -67,7 +67,10 @@ const pass = (event: ParsedEvent) => {
   }
   bus.publish(event);
 };
-const reminders = new Reminders((text) => pass({ type: "reminder", player: "", text }));
+const reminders = new Reminders((text) => pass({ type: "reminder", player: "", text }), {
+  path: dataDir ? join(dataDir, "reminders.json") : undefined,
+  ready: () => bus.listeners > 0,
+});
 
 const watch = new EventWatch();
 const announce = (player: string, text: string) => pass({ type: "result", player, text });

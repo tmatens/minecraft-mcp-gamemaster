@@ -1010,6 +1010,36 @@ test("the character can ask to be woken later, a bounded number of times", async
   quick.close();
 });
 
+test("a reminder outlives a restart, waits for the character, and is dropped when it is long over", async () => {
+  const path = join(mkdtempSync(join(tmpdir(), "gm-reminders-")), "reminders.json");
+  const fired: string[] = [];
+  const saved = () => (JSON.parse(readFileSync(path, "utf8")) as { text: string }[]).map(({ text }) => text);
+  const before = new Reminders((text) => fired.push(text), { path });
+  before.add(30, "soon");
+  before.add(3_600_000, "later");
+  before.close();
+  await sleep(60);
+  assert.deepEqual([fired, saved()], [[], ["soon", "later"]]);
+
+  // It came due while the gateway was away, and nobody is connected yet.
+  let connected = false;
+  const after = new Reminders((text) => fired.push(text), { path, ready: () => connected });
+  await sleep(30);
+  assert.deepEqual([fired, saved()], [[], ["soon", "later"]]);
+  connected = true;
+  await sleep(2100);
+  assert.deepEqual([fired, saved()], [["soon"], ["later"]]);
+  after.close();
+
+  const ago = (minutes: number) => Date.now() - minutes * 60_000;
+  writeFileSync(path, JSON.stringify([{ due: ago(61), text: "yesterday" }, { due: ago(5), text: "a bit ago" }]));
+  const last = new Reminders((text) => fired.push(text), { path });
+  await sleep(30);
+  assert.deepEqual(fired.slice(1), ["a bit ago (5 min late, because the gateway or the session was away)"]);
+  assert.deepEqual(saved(), []);
+  last.close();
+});
+
 test("a flood of chat or of strangers is dropped before it reaches the session", () => {
   let now = 0;
   const limits = parseConfig({ ...example, limits: { heard_per_player_per_minute: 3, heard_per_minute: 5 } }).limits;
