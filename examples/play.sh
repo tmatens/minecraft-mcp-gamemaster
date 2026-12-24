@@ -34,6 +34,9 @@ export CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 CLAUDE_CODE_DISABLE_AUTO_MEMORY=1
 # Connectors of the signed-in account (mail, files and so on) are not MCP config files either.
 # To check, ask the session to list every tool it has.
 export ENABLE_CLAUDEAI_MCP_SERVERS=false CLAUDE_CODE_MCP_ALLOWLIST_ENV=1
+# Claude Code cuts a tool description after 4096 characters. A long list of events is longer than that,
+# and the character would guess at the settings of the events behind the cut.
+export CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH="${CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH:-16000}"
 
 # Optional: follow the session, and type in it, from the Claude app or claude.ai/code. The value is
 # the name it gets there. It needs a normal login (claude /login), not a token from setup-token.
