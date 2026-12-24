@@ -8,6 +8,7 @@ import { MAX_NOTE_LENGTH, MAX_NOTES, type NotesStore } from "./notes.ts";
 import type { Owed, OwedCleanups } from "./owed.ts";
 import { LEAST_FALL, type JumpWatch } from "./jump.ts";
 import { MAX_REMINDERS, type Reminders } from "./reminders.ts";
+import { clock, MAX_HEAD_START, type Races } from "./race.ts";
 import { type Menus, MOST_OPTIONS } from "./menu.ts";
 import { DISTANCES, type Distance, type TreasureHunt } from "./treasure.ts";
 import { EventWatch } from "./watch.ts";
@@ -168,6 +169,7 @@ export function createActions(
     watch?: EventWatch;
     treasure?: TreasureHunt;
     jumps?: JumpWatch;
+    races?: Races;
     menus?: Menus;
     consent?: Consent;
     requirements?: Requirements;
@@ -176,7 +178,7 @@ export function createActions(
   } = {},
 ): Record<string, Action> {
   const { limiter = new RateLimiter(), settleMs = 1000, notes, deaths, reminders, owed, watch = new EventWatch(), treasure, jumps, menus, consent, announce } = options;
-  const { requirements = new Requirements(rcon, config.events) } = options;
+  const { races, requirements = new Requirements(rcon, config.events) } = options;
   const player = z.enum(config.players as [string, ...string[]]);
   const unspeakable = speechFilter(config.never_say);
   /** Players on their way somewhere: no event starts for them until they have arrived. */
@@ -923,6 +925,63 @@ export function createActions(
           .then((result) => announce(name, result))
           .catch((error: Error) => console.error("cannot announce a result:", error.message));
         return `started ${eventName} for ${team.join(", ")}${picked.length > 0 ? ` with ${picked.join(", ")}` : ""}; it takes up to ${Math.ceil(waits / 1000)} seconds. A result event will tell you how it ended. Until then you do not know.`;
+      },
+    };
+  }
+
+  const tracks = Object.keys(config.tracks);
+  if (races && tracks.length > 0) {
+    const track = z.enum(tracks as [string, ...string[]]);
+    const about = tracks.map((name) => `${name} (up to ${config.tracks[name]!.max_players} players): ${config.tracks[name]!.description}`).join(" ");
+    actions["start_race"] = {
+      description:
+        "Start a race on one of the owner's tracks, for one player against the clock or for several. Everybody has to be at the start first. " +
+        "The gateway counts down on their screens, shows the time and the way, and measures who finishes. " +
+        `head_starts lets somebody go earlier, in seconds, for example a younger player: {"Name": 5}. Agree on it with the players first. ` +
+        `A result event tells you the times and any new record. Tracks: ${about}`,
+      input: z.strictObject({
+        track,
+        player,
+        with_players: z.array(player).max(9).optional(),
+        head_starts: z.partialRecord(player, z.int().min(1).max(MAX_HEAD_START)).optional(),
+      }),
+      async run(input: { track: string; player: string; with_players?: string[]; head_starts?: Record<string, number> }) {
+        const { track: name, player: first, with_players: others = [], head_starts: headStarts = {} } = input;
+        const racers: [string, ...string[]] = [first, ...new Set(others.filter((other) => other !== first))];
+        const most = config.tracks[name]!.max_players;
+        if (racers.length > most) throw new ActionError(`${name} is for up to ${most} players`);
+        for (const other of Object.keys(headStarts)) if (!racers.includes(other)) throw new ActionError(`${other} has a head start but is not in the race`);
+        const here = await online();
+        for (const racer of racers) if (!here.includes(racer)) throw new ActionError(`${racer} is not online`);
+        for (const racer of racers) {
+          if (!(await races.ready(name, racer))) throw new ActionError(`${racer} is not at the start of ${name}, or is in creative or spectator mode; everybody has to be there first`);
+        }
+        for (const racer of racers) if (moving.has(racer)) throw new ActionError(`${racer} is being moved; try again in a moment`);
+        if (watch.player) throw new ActionError("another event or race is still running; try again when it has finished");
+        watch.start(...racers);
+        const run = () => races.run(name, racers, headStarts, watch).finally(() => watch.stop());
+        if (!announce) return run();
+        run()
+          .catch(() => `the race on ${name} broke off: the game server did not answer. Nobody knows how it would have ended.`)
+          .then((result) => announce(first, result))
+          .catch((error: Error) => console.error("cannot announce a result:", error.message));
+        return `the countdown for ${racers.join(", ")} on ${name} has begun. A result event will tell you how it ended. Until then you do not know.`;
+      },
+    };
+    actions["stop_race"] = {
+      description: "Stop the running race early, for example when somebody gave up. The result event still comes.",
+      input: z.strictObject({}),
+      async run() {
+        races.stop();
+        return "if a race was running, it stops now";
+      },
+    };
+    actions["race_records"] = {
+      description: "Read the best time of each player on a track.",
+      input: z.strictObject({ track }),
+      async run({ track: name }: { track: string }) {
+        const lines = races.best(name).map(({ player: who, ms, day }, index) => `${index + 1}. ${who} ${clock(ms)} (${day})`);
+        return lines.join("; ") || `nobody has finished ${name} yet`;
       },
     };
   }

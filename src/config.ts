@@ -18,6 +18,31 @@ const expected = z.string().trim().min(1).max(200);
 
 const place = z.strictObject({ dimension: resource, x: z.int(), y: z.int(), z: z.int() });
 
+const point = z.strictObject({ x: z.int(), y: z.int(), z: z.int() });
+const track = z
+  .strictObject({
+    description: z.string().min(1).max(200),
+    dimension: resource.default("minecraft:overworld"),
+    /** The blocks a racer's feet are in at the start, at each checkpoint in order, and at the finish. */
+    start: point,
+    checkpoints: z.array(point).max(30).default([]),
+    finish: point,
+    /** How close to a point counts as reaching it, in blocks and in every direction. */
+    radius: z.int().min(1).max(16).default(3),
+    time_limit_s: z.int().min(10).max(900).default(300),
+    max_players: z.int().min(1).max(10).default(4),
+    /** Lets the record float over the finish as a text in the world. */
+    record_sign: z.boolean().default(true),
+  })
+  .superRefine(({ start, checkpoints, finish, radius }, context) => {
+    const points = [start, ...checkpoints, finish];
+    points.slice(1).forEach((to, index) => {
+      const from = points[index]!;
+      if (Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z) > 2 * radius) return;
+      context.addIssue({ code: "custom", message: `point ${index + 2} of ${points.length} is too close to the one before it: more than ${2 * radius} blocks apart, please` });
+    });
+  });
+
 const MAX_EVENT_COMMANDS = 300;
 /** The most a number may become when it is multiplied by the size of a team. The game stops at 1024 health. */
 export const MAX_NUMBER = 1000;
@@ -166,6 +191,8 @@ export const configSchema = z.strictObject({
   /** Changes that everybody on the server feels. Off unless you turn them on. */
   world: z.strictObject({ time: z.boolean().default(false), weather: z.boolean().default(false) }).prefault({}),
   events: z.record(id, event).default({}),
+  /** Courses for races. */
+  tracks: z.record(id, track).default({}),
   /**
    * After a click in a menu, the game tells the player "Triggered [gm_pick]". The only way to hide it
    * is the game rule send_command_feedback, which also hides what the game answers to any other

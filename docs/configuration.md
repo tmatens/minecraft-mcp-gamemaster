@@ -1,6 +1,6 @@
 # Configuration
 
-[`examples/config.json`](../examples/config.json) shows everything. Unknown keys are an error.
+[`examples/config.json`](../examples/config.json) shows everything except race tracks. Unknown keys are an error.
 
 | Key | Meaning |
 |---|---|
@@ -9,6 +9,7 @@
 | `places` | Named landing spots. A move is refused if the spot is blocked or has no floor |
 | `items` | Approved items, and the most per gift |
 | `events` | Scripts you wrote, such as a boss fight or a prize. See [Events](#events) |
+| `tracks` | Courses for races. See [Races](#races) |
 | `effects` | Effects it may give, each with the longest time and the strength |
 | `sounds`, `particles` | Sounds it may play and particles it may show |
 | `world` | Whether it may change the time of day and the weather. Both are off unless you turn them on |
@@ -24,6 +25,43 @@ Set `treasure_hunts_per_hour` in `limits` to let the character hide a barrel wit
 - The barrel sparkles for a player within 14 blocks.
 - A result event says when it was found and which players were next to it.
 - If a player puts something of their own in the barrel, it stays.
+
+## Races
+
+Set out a course in your world and add it to `tracks`. The character can then start a race on it, for one player against the clock or for several.
+
+```json
+"tracks": {
+  "meadow": {
+    "description": "Across the meadow, over the bridge and back to the well.",
+    "start": { "x": 100, "y": 64, "z": 100 },
+    "checkpoints": [{ "x": 160, "y": 66, "z": 100 }, { "x": 160, "y": 64, "z": 140 }],
+    "finish": { "x": 100, "y": 64, "z": 140 },
+    "radius": 3
+  }
+}
+```
+
+To find a position, stand there, press F3 and read "Block". `radius` is how close counts as reaching a point, in every direction, up and down too.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `checkpoints` | none | Up to 30, reached in this order. Without them any way to the finish counts, so put one wherever somebody could cut a corner |
+| `radius` | 3 | From 1 to 16 blocks. Points next to each other must be more than twice this apart |
+| `dimension` | `minecraft:overworld` | Where the whole course is |
+| `time_limit_s` | 300 | Who is not at the finish by then did not finish |
+| `max_players` | 4 | The most in one race, up to 10 |
+| `record_sign` | true | Lets the record float over the finish |
+
+- Everybody must be within 16 blocks of the start. The character can bring players there if you also make the start one of your `places`.
+- Each racer sees 3, 2, 1, GO!, then the time and the next point, with sparkles where it is. Who leaves the start too early has to go back to it.
+- The character can give somebody a head start of up to 60 seconds. Each time counts from the racer's own signal, so records stay fair.
+- Times are good to about a tenth of a second. Two racers less than a twentieth apart at the finish are tied.
+- Who dies, leaves the server or switches to creative mode does not get a time. Riding, gliding and ender pearls are allowed, so agree on that before the race.
+- The best time of each player is kept in `races.json` in the data folder. When you change the course, its records start again.
+- No event can run during a race. The character can stop a race early.
+- The floating record is a text in the world. After you remove a track, or turn the sign off, take it away while standing near it: `/kill @e[type=text_display,tag=gm_race_meadow]`.
+- The game reports every RCON command to operators in chat, which is a few lines a second during a race. Set `broadcast-rcon-to-ops=false` in `server.properties` to turn that off.
 
 ## Events
 
@@ -107,7 +145,7 @@ The gateway is configured with environment variables:
 | `RCON_HOST`, `RCON_PORT` | `127.0.0.1`, `25575` |
 | `GAMEMASTER_HOST`, `GAMEMASTER_PORT` | `127.0.0.1`, `8765` |
 | `GAMEMASTER_AUDIT_FILE` | standard output only. With a file, the log goes to both, so it outlives the container; the file is limited to 20 MB, plus one older file. One line for everything the session heard and for every action, so it reads as a transcript |
-| `GAMEMASTER_DATA_DIR` | not set: the character has no notes, and death spots, owed event cleanups and a hidden treasure are forgotten when the gateway restarts |
+| `GAMEMASTER_DATA_DIR` | not set: the character has no notes, and death spots, race records, owed event cleanups and a hidden treasure are forgotten when the gateway restarts |
 
 ## Hearing about it when the character goes quiet
 

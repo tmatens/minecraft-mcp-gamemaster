@@ -139,11 +139,11 @@ Two files define the character, and neither is code:
 | Help | heal, feed, give an effect such as night vision, clear the monsters around a player who keeps dying |
 | Move | to a named place, to another player, or back to where the player died |
 | Reward | give an approved item, give experience levels |
-| Play | run an event you scripted, such as a boss fight for one player or a team; hide a treasure and give clues; measure how far a player jumps and whether they survive |
+| Play | run an event you scripted, such as a boss fight for one player or a team; hide a treasure and give clues; measure how far a player jumps and whether they survive; run races on your own track, with a countdown, head starts and records |
 | World | change the time of day or the weather |
 | Remember | keep short notes from one session to the next, and set a reminder to come back to something later |
 
-Items, places, events, effects, sounds and particles come from lists in your config. An action with an empty list, or one you left switched off, does not exist for the character. To check, ask the session to list every tool it has.
+Items, places, events, race tracks, effects, sounds and particles come from lists in your config. An action with an empty list, or one you left switched off, does not exist for the character. To check, ask the session to list every tool it has.
 
 ## Read what happened
 
