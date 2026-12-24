@@ -11,6 +11,24 @@ Players talk to the character in Minecraft's own chat, the one you open with the
 
 These are from a test server, with the [example character](examples/persona.md). Clucky wrote its own answers. I held the boss still for the picture.
 
+## Things to try
+
+Say these in your own words. They all work with the example setup in [Get started](#get-started).
+
+| Say this | What happens |
+|---|---|
+| `clucky hide a treasure` | It hides a real barrel with a prize and gives riddles until you find it. |
+| `clucky make me a boss called The Soggy Sock` | You fight your own invention, with its name and health at the top of the screen. |
+| `clucky race me and Robin` | It makes up a course where you stand, counts down and keeps the best times. |
+| `clucky bet i can survive a 40 block jump` | It measures the fall and says whether you made it. |
+| `clucky what do i still need for 15 bookshelves?` | It counts what you carry and what is in the chests near you. |
+| `clucky i'll trade you iron for lapis` | It swaps at the owner's price, and only after you click yes. |
+| `clucky roll a die, highest goes first` | Everybody sees the roll. |
+
+It can also put these together. Ask for an adventure, and a riddle can lead to a treasure, the treasure to a boss, and the boss to a prize.
+
+**Players decide how hard it is.** Each player has a fight level that goes up after an easy win and down after a loss, and they can ask for easier or harder. They also choose how much help they get. My own players told me that help they did not ask for feels like cheating.
+
 > **Early prototype.** It relies on Claude Code [channels](https://code.claude.com/docs/en/channels), which are a research preview.
 
 > **Adult supervision required.** If children play, an adult should run the session and keep an eye on it. The limits here stop the character from doing harm in the game. They do not make an AI a safe unsupervised companion for a child. See [SECURITY.md](SECURITY.md#when-children-play).
@@ -135,15 +153,17 @@ Two files define the character, and neither is code:
 | | Actions |
 |---|---|
 | Talk | speak to everyone or one player, show a title in big letters, open a menu with buttons to click, play a sound, show particles |
-| Look | list who is online; check health, food, level and position; see what a player wears and holds; count items they carry; find the nearest structure or biome; list recent deaths |
+| Look | list who is online; check health, food, level and position; see what a player wears and holds; count items they carry; find the nearest structure or biome; list recent deaths; count items in chests nearby, find blocks and measure a room |
 | Help | heal, feed, give an effect such as night vision, clear the monsters around a player who keeps dying |
 | Move | to a named place, to another player, or back to where the player died |
-| Reward | give an approved item, give experience levels |
-| Play | roll dice that everybody can see; run an event you scripted, such as a boss fight for one player or a team; hide a treasure and give clues; measure how far a player jumps and whether they survive; run races on a course it makes up where you stand or on your own track, with a countdown, head starts and records |
+| Reward | give an approved item, give experience levels, trade at your price |
+| Play | roll dice that everybody can see; run an event you scripted, such as a boss fight for one player or a team; hide a treasure and give clues; measure how far a player jumps and whether they survive; run races on a course it makes up where you stand or on your own track, with a countdown, head starts and records; set how hard fights are and how much help a player wants |
 | World | change the time of day or the weather |
 | Remember | keep short notes from one session to the next, and set a reminder to come back to something later |
 
-Items, places, events, race tracks, effects, sounds and particles come from lists in your config. An action with an empty list, or one you left switched off, does not exist for the character. To check, ask the session to list every tool it has.
+Items, places, events, trades, race tracks, effects, sounds and particles come from lists in your config. An action with an empty list, or one you left switched off, does not exist for the character. To check, ask the session to list every tool it has.
+
+The example config turns on `look_nearby`, so the character can see into chests within 5 blocks of a player. It cannot tell whose chest it is. Set it to `false` if your players keep secrets from each other.
 
 ## Read what happened
 
