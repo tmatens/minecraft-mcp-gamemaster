@@ -13,10 +13,13 @@ const NO = "No, thanks";
  */
 export class Consent {
   readonly #menus: Pick<Menus, "show">;
+  readonly #words: { nicknames?: Record<string, string[]>; gather_words?: string[] };
   readonly #given = new Map<string, number>();
   readonly #chat = new Map<string, { text: string; at: number }[]>();
 
-  constructor(menus: Pick<Menus, "show">) {
+  /** Nicknames and gather words come from the config. */
+  constructor(menus: Pick<Menus, "show">, words: { nicknames?: Record<string, string[]>; gather_words?: string[] } = {}) {
+    this.#words = words;
     this.#menus = menus;
   }
 
@@ -26,9 +29,12 @@ export class Consent {
     this.#chat.set(player, [...recent, { text: text.toLowerCase(), at: now }]);
   }
 
-  /** Whether a player just wrote another player's name, as in "take me to Robin_Test". */
+  /** Whether a player just asked to go to another one: by name, by nickname or with a gather word. */
   named(player: string, other: string, now = Date.now()): boolean {
-    const word = new RegExp(`(?<![a-z0-9_])${other.toLowerCase()}(?![a-z0-9_])`);
+    const nicknames = this.#words.nicknames ?? {};
+    const words = [other, ...(Object.hasOwn(nicknames, other) ? nicknames[other]! : []), ...(this.#words.gather_words ?? [])];
+    // Config allows letters, digits, spaces, - and _ in these, so none of them means anything in a pattern.
+    const word = new RegExp(`(?<![\\p{L}\\p{N}_])(?:${words.join("|").toLowerCase()})(?![\\p{L}\\p{N}_])`, "u");
     return (this.#chat.get(player) ?? []).some(({ text, at }) => now - at < CHAT_MS && word.test(text));
   }
 

@@ -1585,6 +1585,14 @@ test("nobody is moved to another player without having asked for it or clicked y
   // A gateway that cannot ask refuses.
   const without = createActions(parseConfig(example), game, { settleMs: 0 });
   await assert.rejects(without["send_to_player"]!.run({ player: "Robin_Test", to: "Alex_Test" }), refused(/needs a yes/));
+  // What the players really call each other counts too, and so does the owner's word for gathering.
+  const named = new Consent({ show: async () => true }, { nicknames: { Alex_Test: ["Big Al"] }, gather_words: ["regroup"] });
+  named.note("Robin_Test", "bring me to big al!");
+  assert.ok(named.named("Robin_Test", "Alex_Test"));
+  assert.ok(!named.named("Robin_Test", "Sam_Test"));
+  named.note("Sam_Test", "Clucky REGROUP");
+  assert.ok(named.named("Sam_Test", "Alex_Test"));
+  assert.throws(() => parseConfig({ ...example, nicknames: { Alex_Test: [".*"] } }));
   // Nobody can be kept busy with questions.
   for (let more = 0; more < 4; more++) await move();
   await assert.rejects(move(), refused(/asked often enough/));

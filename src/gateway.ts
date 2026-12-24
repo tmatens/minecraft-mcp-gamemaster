@@ -72,7 +72,7 @@ treasure.watch();
 const jumps = new JumpWatch(rcon, announce);
 const menus = new Menus(rcon, (player, text) => pass({ type: "choice", player, text }), config.quiet_menus);
 menus.watch();
-const consent = new Consent(menus);
+const consent = new Consent(menus, config);
 const ownNames = namesInEvents(config.events);
 
 const { name: characterName, colour, away_message: awayMessage, problem_messages: problemMessages } = config.character;

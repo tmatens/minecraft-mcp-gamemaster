@@ -91,7 +91,7 @@ async function session(index: number, mine: Question[]): Promise<string[][]> {
   // The same tools as in the real gateway, or the answers would say little about it.
   const menus = new Menus(game, (player, text) => bus.publish({ type: "choice", player, text }));
   menus.watch();
-  const consent = new Consent(menus);
+  const consent = new Consent(menus, config);
   const tools = { menus, consent, jumps: new JumpWatch(game, announce), treasure: new TreasureHunt(game, config.players, announce), watch: new EventWatch() };
   const server = createGateway({
     token,

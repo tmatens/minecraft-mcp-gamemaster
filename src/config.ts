@@ -3,6 +3,7 @@ import * as z from "zod";
 
 const id = z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/, "use lowercase letters, digits, - and _");
 const playerName = z.string().regex(/^[A-Za-z0-9_]{1,16}$/, "not a valid Minecraft player name");
+const word = z.string().regex(/^[\p{L}\p{N}][\p{L}\p{N}_ -]{0,31}$/u, "use letters, digits, spaces, - and _");
 const resource = z.string().regex(/^[a-z0-9_.-]+:[a-z0-9_./-]+$/, "use a full id such as minecraft:bread");
 const colour = z.enum(["yellow", "gold", "green", "aqua", "light_purple", "red", "blue", "white", "gray"]);
 const command = z
@@ -155,6 +156,10 @@ export const configSchema = z.strictObject({
    * command a player types. Commands over RCON are answered as always.
    */
   quiet_menus: z.boolean().default(false),
+  /** What players call each other in chat, so "take me to Rob" counts as asking to go to Robin_Test. */
+  nicknames: z.record(playerName, z.array(word).max(10)).default({}),
+  /** Words a player can write to ask to be brought to any other player, such as "regroup". */
+  gather_words: z.array(word).max(10).default([]),
   /** Words or phrases the character must never say. Links and email addresses are always refused. */
   never_say: z.array(z.string().trim().min(2).max(40)).max(200).default([]),
   limits: z
