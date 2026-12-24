@@ -51,6 +51,8 @@ export function createGateway(options: {
   onStatus?: (problem: Problem | undefined) => void;
   /** Told when a session starts listening. */
   onConnect?: () => void;
+  /** Runs before the actions are listed, to find out which of them can work now. */
+  beforeList?: () => Promise<void>;
   /** What the gateway has noticed, for whatever keeps the session running. */
   status?: (askPlaying: boolean) => Promise<{ absent: Absence | null; playing?: boolean }>;
 }): Server {
@@ -86,11 +88,12 @@ export function createGateway(options: {
     }
     if (request.method === "GET" && path === "/v1/events") return stream(request, response);
     if (request.method === "GET" && path === "/v1/actions") {
-      const list = Object.entries(actions).map(([name, action]) => ({
-        name,
-        description: action.description,
-        inputSchema: z.toJSONSchema(action.input),
-      }));
+      // Without an answer from the game, the list goes by what was known before.
+      await options.beforeList?.().catch((error: Error) => console.error("cannot check what the server has:", error.message));
+      const list = Object.entries(actions).flatMap(([name, action]) => {
+        const shown = action.shown ? action.shown() : action;
+        return shown ? [{ name, description: shown.description, inputSchema: z.toJSONSchema(shown.input) }] : [];
+      });
       return reply(response, 200, list);
     }
     if (request.method === "GET" && path === "/v1/status" && options.status) {

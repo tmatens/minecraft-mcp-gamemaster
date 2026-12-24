@@ -31,7 +31,7 @@ An event is a list of steps the character can start by name. The commands in it 
 
 **Steps**
 
-- `command` runs a game command. `{player}` is the chosen player. `times` repeats it.
+- `command` runs a game command. `{player}` is the chosen player. `times` repeats it. `expect` is the text in the answer that means it worked; see [Using plugins](plugins.md).
 - `wait_ms` waits, up to ten seconds per step.
 - `check` asks the game a yes-or-no question (`execute if ...`). The character is told only the count, under the name in `as`. `end_event_if` ends the event when the count is zero (`none`) or not (`some`).
 
@@ -82,6 +82,8 @@ Together they let the character invent its own version of an event from parts yo
 **Consent.** For an event that can hurt or annoy, set `consent` to a question, for example `"consent": "Launch you {blocks} blocks up?"`. The gateway then opens that question on the screen of every player who takes part, and starts the event only after each of them has clicked Yes. The character cannot answer for them. A yes lasts two minutes, counts once, and only for the numbers, choices and players that were asked about. Moving a player to another player works the same way, unless the player who is moved just asked for it in chat. That means they wrote the other player's name, one of that player's `nicknames` (`{"Robin_Test": ["rob"]}`), or one of your `gather_words` (`["regroup"]`).
 
 **Cleanup.** `cleanup` runs before the first step and at the end, even when a step fails. If the player has left or the server does not answer, the cleanup stays owed and runs when that player is next online.
+
+**Plugins.** An event can use a plugin's command. `requires` hides the event while the server does not have that command. See [Using plugins](plugins.md).
 
 **While an event runs,** the players in it cannot be moved, and `shoo_monsters` is refused because it would take the boss too.
 

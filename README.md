@@ -102,7 +102,7 @@ To stop, exit Claude Code and run `docker compose -f examples/compose.yml down`.
 
 ## Use it with your own server
 
-No plugin is needed. The gateway works with a vanilla-style, Paper or Purpur server, and needs two things from it:
+No plugin is needed, and the character can [use the ones you have](docs/plugins.md). The gateway works with a vanilla-style, Paper or Purpur server, and needs two things from it:
 
 - **RCON**, turned on in `server.properties` (`enable-rcon=true` and a long `rcon.password`). Keep its port off the internet.
 - **The log file**, `logs/latest.log`, readable by the gateway.
@@ -128,7 +128,7 @@ Two files define the character, and neither is code:
 | Persona, a plain text file | How the character talks and what it chooses to do. Copy [`examples/persona.md`](examples/persona.md), rewrite it, and start with `examples/play.sh /path/to/my-persona.md` |
 | [`examples/config.json`](examples/config.json) | Its name, and what it is able to do: players, items, places, events and limits. The gateway enforces this whatever the persona says |
 
-[docs/configuration.md](docs/configuration.md) explains every setting and how to write an event.
+[docs/configuration.md](docs/configuration.md) explains every setting and how to write an event. [docs/plugins.md](docs/plugins.md) shows how to use a plugin's commands in one.
 
 ## What the character can do
 
