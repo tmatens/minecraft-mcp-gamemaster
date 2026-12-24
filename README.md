@@ -16,7 +16,7 @@ Players talk to the character in Minecraft's own chat, the one you open with the
 
 ## How it works
 
-![Minecraft sends chat to the gateway, which passes it to Claude. Claude sends actions back, and the gateway passes on only the allowed ones.](docs/how-it-works.svg)
+![Minecraft sends chat to the gateway, which passes it to Claude Code and its MCP channel. Claude sends actions back, and the gateway passes on only the allowed ones.](docs/how-it-works.svg)
 
 1. A player types a message in Minecraft chat, for example `clucky i'm lost`. The Minecraft server writes every chat message to its log file, and the gateway reads it there.
 2. If the player is on your list, the gateway sends the message to the Claude Code session on your computer.

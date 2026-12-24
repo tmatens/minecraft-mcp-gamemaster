@@ -2,6 +2,8 @@
 
 This is optional. It puts the character's Claude Code session in a container that keeps running, restarts by itself, and can reach two things: the gateway and Claude. It needs Docker 28 or later.
 
+![The session container reaches the gateway, and Claude through a proxy. The internet and your home network are blocked.](session-container.svg)
+
 | Container | What it does | What it can reach |
 |---|---|---|
 | `session` | Claude Code playing the character | The gateway and the proxy |

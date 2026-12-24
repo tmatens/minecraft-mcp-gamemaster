@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 210" role="img" aria-labelledby="t d" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
   <title id="t">How it works</title>
-  <desc id="d">Minecraft sends chat messages to the gateway, which passes them to Claude. Claude sends actions back to the gateway, which checks each one and passes the allowed ones to Minecraft.</desc>
+  <desc id="d">Minecraft sends chat messages to the gateway, which passes them to Claude Code through its MCP channel. Claude sends actions back to the gateway, which checks each one and passes the allowed ones to Minecraft.</desc>
   <defs>
     <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
       <path d="M0 0 10 5 0 10z" fill="#374151"/>
@@ -16,12 +16,13 @@
     <g font-size="21" font-weight="700">
       <text x="114" y="100">Minecraft</text>
       <text x="430" y="100">Gateway</text>
-      <text x="746" y="100">Claude</text>
+      <text x="746" y="92">Claude Code</text>
     </g>
     <g font-size="15">
       <text x="114" y="126">players chat</text>
       <text x="430" y="126">checks every action</text>
-      <text x="746" y="126">plays the character</text>
+      <text x="746" y="115">plays the character</text>
+      <text x="746" y="136" font-size="13">+ MCP channel</text>
     </g>
     <g font-size="15">
       <text x="272" y="76">chat</text>
