@@ -857,13 +857,25 @@ export function createActions(
             checks.set(step.as, count);
             return step.end_event_if === (count === 0 ? "none" : "some");
           };
+          /** Runs a command for show: a fight does not break off over it. */
+          const show = async (text: string): Promise<string> => {
+            const first = watch.playing[0];
+            if (!first) return "";
+            const filled = fill(text);
+            let last = "";
+            for (const member of filled.includes(EACH_PLAYER) ? [...watch.playing] : [first]) last = await rcon.run(forPlayers(filled, first, member)).catch(() => "");
+            return last;
+          };
+          const ahead = [...event.moments];
           const keepUp = async (): Promise<void> => {
-            for (const text of event.repeat.map(fill)) {
-              const first = watch.playing[0];
-              if (!first) return;
-              const members = text.includes(EACH_PLAYER) ? watch.playing : [first];
-              // Only for show: a fight does not break off over it.
-              for (const member of members) await rcon.run(forPlayers(text, first, member)).catch(() => "");
+            for (const text of event.repeat) await show(text);
+            for (const moment of [...ahead]) {
+              if (watch.reason || !/^Test passed/.test((await show(moment.when)).trim())) continue;
+              ahead.splice(ahead.indexOf(moment), 1);
+              for (const step of moment.steps) {
+                if ("command" in step) await show(step.command);
+                else for (let waited = 0; waited < step.wait_ms && !watch.reason; waited += 250) await sleep(Math.min(step.wait_ms - waited, 250));
+              }
             }
           };
           /** Waits, but not past a death, a departure or the end of the fight. */
