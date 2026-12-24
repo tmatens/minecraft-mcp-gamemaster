@@ -69,7 +69,7 @@ const announce = (player: string, text: string) => pass({ type: "result", player
 const treasure = new TreasureHunt(rcon, config.players, announce, dataDir ? join(dataDir, "treasure.json") : undefined);
 treasure.watch();
 const jumps = new JumpWatch(rcon, announce);
-const menus = new Menus(rcon, (player, text) => pass({ type: "choice", player, text }));
+const menus = new Menus(rcon, (player, text) => pass({ type: "choice", player, text }), config.quiet_menus);
 menus.watch();
 const ownNames = namesInEvents(config.events);
 

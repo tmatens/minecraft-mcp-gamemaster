@@ -16,12 +16,14 @@ type Open = { base: number; options: string[]; until: number };
 export class Menus {
   readonly #rcon: CommandRunner;
   readonly #tell: (player: string, text: string) => void;
+  readonly #quiet: boolean;
   readonly #open = new Map<string, Open>();
   #count = 0;
   #timer: NodeJS.Timeout | undefined;
   #looking = false;
 
-  constructor(rcon: CommandRunner, tell: (player: string, text: string) => void) {
+  constructor(rcon: CommandRunner, tell: (player: string, text: string) => void, quiet = false) {
+    this.#quiet = quiet;
     this.#rcon = rcon;
     this.#tell = tell;
   }
@@ -45,6 +47,8 @@ export class Menus {
   async show(player: string, title: string, text: string, options: string[], now = Date.now()): Promise<boolean> {
     this.#count = (this.#count + 1) % 10_000;
     const base = this.#count * STEP + STEP;
+    // Set each time, so a new world needs no extra step.
+    if (this.#quiet) await this.#rcon.run("gamerule minecraft:send_command_feedback false");
     // It is there already after the first time, and the game says so.
     await this.#rcon.run(`scoreboard objectives add ${OBJECTIVE} trigger`);
     await this.#rcon.run(`scoreboard players set ${player} ${OBJECTIVE} 0`);

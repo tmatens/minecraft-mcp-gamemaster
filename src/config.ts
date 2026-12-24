@@ -144,6 +144,12 @@ export const configSchema = z.strictObject({
   world: z.strictObject({ time: z.boolean().default(false), weather: z.boolean().default(false) }).prefault({}),
   events: z.record(id, event).default({}),
   /** Words or phrases the character must never say. Links and email addresses are always refused. */
+  /**
+   * After a click in a menu, the game tells the player "Triggered [gm_pick]". The only way to hide it
+   * is the game rule send_command_feedback, which also hides what the game answers to any other
+   * command a player types. Commands over RCON are answered as always.
+   */
+  quiet_menus: z.boolean().default(false),
   never_say: z.array(z.string().trim().min(2).max(40)).max(200).default([]),
   limits: z
     .strictObject({

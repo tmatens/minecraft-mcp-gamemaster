@@ -77,6 +77,8 @@ Together they let the character invent its own version of an event from parts yo
 
 **Repeat.** `repeat` holds up to five commands that run once a second during the waits of a long event. The example fight uses it to show the boss's health in a bar at the top of the screen, for everybody within 48 blocks.
 
+**Quiet menus.** After a click in a menu, the game shows the player a line such as "Triggered [gm_pick]". Set `"quiet_menus": true` at the top level to hide it. This turns off the game rule `send_command_feedback` for the whole server, so players also stop seeing the answers to commands they type themselves. The gateway still gets its answers.
+
 **Cleanup.** `cleanup` runs before the first step and at the end, even when a step fails. If the player has left or the server does not answer, the cleanup stays owed and runs when that player is next online.
 
 **While an event runs,** the players in it cannot be moved, and `shoo_monsters` is refused because it would take the boss too.
