@@ -53,6 +53,29 @@
     "time": true,
     "weather": true
   },
+  "look_nearby": true,
+  "trades": {
+    "lapis": {
+      "takes": {
+        "item": "minecraft:iron_ingot",
+        "count": 16
+      },
+      "gives": {
+        "item": "minecraft:lapis_lazuli",
+        "count": 8
+      }
+    },
+    "slabs": {
+      "takes": {
+        "item": "minecraft:cobblestone",
+        "count": 64
+      },
+      "gives": {
+        "item": "minecraft:stone_brick_slab",
+        "count": 64
+      }
+    }
+  },
   "events": {
     "chicken_party": {
       "description": "Harmless chickens dance around the player for a few seconds. Fewer for a calm moment, more for a celebration.",
@@ -160,7 +183,7 @@
       "cooldown_s": 600
     },
     "boss_fight": {
-      "description": "A boss fight for one player or a team: one strong zombie with guards, up to two minutes. Low health and few guards for a younger player. 'left: 0' with 'stayed' 1 or more is a win.",
+      "description": "A boss fight for one player or a team, up to two minutes: one strong zombie with guards. Give it a name the player likes. 'left: 0' with 'stayed' 1 or more is a win.",
       "max_players": 4,
       "numbers": {
         "health": {
@@ -173,6 +196,52 @@
           "max": 4
         }
       },
+      "texts": {
+        "name": {
+          "max_length": 28
+        }
+      },
+      "levels": [
+        {
+          "numbers": {
+            "health": 40,
+            "guards": 0
+          },
+          "prize": "1 level"
+        },
+        {
+          "numbers": {
+            "health": 70,
+            "guards": 0
+          },
+          "prize": "2 levels"
+        },
+        {
+          "numbers": {
+            "health": 110,
+            "guards": 1
+          },
+          "prize": "3 levels"
+        },
+        {
+          "numbers": {
+            "health": 170,
+            "guards": 2
+          },
+          "prize": "4 levels"
+        },
+        {
+          "numbers": {
+            "health": 250,
+            "guards": 3
+          },
+          "prize": "5 levels and a golden apple"
+        }
+      ],
+      "won": {
+        "stayed": "some",
+        "left": "none"
+      },
       "steps": [
         {
           "command": "title {each_player} title {\"text\":\"BOSS FIGHT\",\"color\":\"dark_red\"}"
@@ -184,14 +253,14 @@
           "command": "execute at {player} run summon minecraft:marker ~ ~ ~ {Tags:[\"gm_ring\"]}"
         },
         {
-          "command": "execute at {player} run summon minecraft:zombie ~ ~ ~ {PersistenceRequired:1b,Tags:[\"gm_boss\",\"gm_main\"],CustomName:\"The Coop Crusher\",Glowing:1b,Health:{health}f,equipment:{head:{id:\"minecraft:leather_helmet\",count:1}},drop_chances:{head:0f},DeathLootTable:\"minecraft:empty\",attributes:[{id:\"minecraft:max_health\",base:{health}},{id:\"minecraft:scale\",base:1.5}]}"
+          "command": "execute at {player} run summon minecraft:zombie ~ ~ ~ {PersistenceRequired:1b,Tags:[\"gm_boss\",\"gm_main\"],CustomName:\"{name}\",Glowing:1b,Health:{health}f,equipment:{head:{id:\"minecraft:leather_helmet\",count:1}},drop_chances:{head:0f},DeathLootTable:\"minecraft:empty\",attributes:[{id:\"minecraft:max_health\",base:{health}},{id:\"minecraft:scale\",base:1.5}]}"
         },
         {
           "command": "execute at {player} run summon minecraft:zombie ~ ~ ~ {PersistenceRequired:1b,Tags:[\"gm_boss\"],DeathLootTable:\"minecraft:empty\"}",
           "times": "guards"
         },
         {
-          "command": "bossbar add gm:boss \"The Coop Crusher\""
+          "command": "bossbar add gm:boss \"{name}\""
         },
         {
           "command": "bossbar set gm:boss max {health}"

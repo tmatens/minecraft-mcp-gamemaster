@@ -97,8 +97,12 @@ test("no action accepts a raw command, and optional ones exist only when the own
   assert.deepEqual(Object.keys(actions).sort(), [
     "check_gear",
     "check_player",
+    "check_room",
     "count_items",
+    "count_nearby",
     "feed",
+    "fight_level",
+    "find_blocks",
     "give_effect",
     "give_item",
     "give_levels",
@@ -118,6 +122,7 @@ test("no action accepts a raw command, and optional ones exist only when the own
     "shoo_monsters",
     "show_particles",
     "show_title",
+    "trade",
   ]);
   const bare = createActions(parseConfig({ character: { name: "Clucky" }, players: ["Alex_Test"] }), new FakeGame());
   assert.deepEqual(Object.keys(bare).sort(), [
@@ -913,7 +918,8 @@ test("the character can make up its own version of an event, but only from the o
 });
 
 test("a death message keeps the names the owner gave to event creatures", () => {
-  const own = namesInEvents(parseConfig(example).events);
+  const steps = [{ command: 'summon zombie ~ ~ ~ {CustomName:"The Coop Crusher"}' }, { command: 'summon zombie ~ ~ ~ {CustomName:"{name}"}' }];
+  const own = namesInEvents(parseConfig({ ...example, events: { fight: { description: "A test.", texts: { name: { max_length: 20 } }, steps } } }).events);
   assert.deepEqual(own, ["The Coop Crusher"]);
   const death = (text: string) => parseLine(`[11:25:55] [Server thread/INFO]: Alex_Test ${text}`, players, own)?.text;
   assert.equal(death("was slain by The Coop Crusher"), "was slain by The Coop Crusher");
