@@ -14,15 +14,26 @@ const command = z
 const place = z.strictObject({ dimension: resource, x: z.int(), y: z.int(), z: z.int() });
 
 const MAX_EVENT_COMMANDS = 300;
+/** The most a number may become when it is multiplied by the size of a team. The game stops at 1024 health. */
+export const MAX_NUMBER = 1000;
+/** In an event's commands: run once for every player who is still in the event. */
+export const EACH_PLAYER = "{each_player}";
 
 const event = z
   .strictObject({
     description: z.string().min(1).max(200),
     /**
-     * Whole numbers the character may choose, each inside the range given here, so one event can be
-     * made easier or harder. A command uses one as {name}.
+     * More than 1 lets players do the event together. {player} is then the first of them who is still
+     * in, and a command or check with {each_player} runs once for every one who is still in. Who dies
+     * or leaves is out, and the event stops when nobody is left.
      */
-    numbers: z.record(id, z.strictObject({ min: z.int().min(0).max(1000), max: z.int().min(0).max(1000) })).default({}),
+    max_players: z.int().min(1).max(10).default(1),
+    /**
+     * Whole numbers the character may choose, each inside the range given here, so one event can be
+     * made easier or harder. A command uses one as {name}. "per_player" multiplies it by the number of
+     * players who take part, up to 1000, so a boss is as hard for three as it is for one.
+     */
+    numbers: z.record(id, z.strictObject({ min: z.int().min(0).max(MAX_NUMBER), max: z.int().min(0).max(MAX_NUMBER), per_player: z.boolean().default(false) })).default({}),
     /**
      * Things the character may pick from a list, used as {name}: option -> the text that goes into the
      * command. The character sees the option names only. An option may be a whole command.
@@ -50,7 +61,7 @@ const event = z
           z.strictObject({ wait_ms: z.int().min(0).max(10_000) }),
           z.strictObject({
             check: command
-              .regex(/^execute (?:at \{player\} )?(?:if|unless) /, 'a check starts with "execute if", "execute unless" or "execute at {player} if"')
+              .regex(/^execute (?:at \{(?:each_)?player\} )?(?:if|unless) /, 'a check starts with "execute if", "execute unless" or "execute at {player} if"')
               .refine((text) => !/\b(?:run|function)\b/.test(text), "a check only asks, so it cannot contain run or function"),
             as: id,
             end_event_if: z.enum(["none", "some"]).optional(),
@@ -68,20 +79,26 @@ const event = z
     if (Object.keys(value.choices).length > 10) context.addIssue({ code: "custom", message: "at most 10 choices" });
     if (Object.keys(value.texts).length > 3) context.addIssue({ code: "custom", message: "at most 3 texts" });
     const names = [value.numbers, value.choices, value.texts].flatMap((group) => Object.keys(group));
-    if (names.includes("player")) context.addIssue({ code: "custom", message: '"player" is taken' });
+    for (const taken of ["player", "each_player"]) {
+      if (names.includes(taken)) context.addIssue({ code: "custom", message: `"${taken}" is taken` });
+    }
     if (new Set(names).size < names.length) context.addIssue({ code: "custom", message: "numbers, choices and texts need different names" });
     let commands = 0;
+    const optionForEach = Object.values(value.choices).some((options) => Object.values(options).some((text) => text.includes(EACH_PLAYER)));
+    /** How often one command may run for a full team. A choice can bring {each_player} with it. */
+    const players = (text: string) => (text.includes(EACH_PLAYER) || (optionForEach && text.includes("{")) ? value.max_players : 1);
     for (const [name, range] of Object.entries(value.numbers)) {
       if (range.min > range.max) context.addIssue({ code: "custom", message: `${name}: min is above max` });
     }
     for (const step of value.steps) {
-      if ("check" in step) commands += 1;
+      if ("check" in step) commands += players(step.check);
       if (!("command" in step)) continue;
       const range = typeof step.times === "string" ? value.numbers[step.times] : undefined;
       if (typeof step.times === "string" && !range) {
         context.addIssue({ code: "custom", message: `times: there is no number called ${step.times}` });
       }
-      commands += typeof step.times === "number" ? step.times : (range?.max ?? 0);
+      const most = range ? Math.min(range.max * (range.per_player ? value.max_players : 1), MAX_NUMBER) : 0;
+      commands += (typeof step.times === "number" ? step.times : most) * players(step.command);
     }
     if (commands > MAX_EVENT_COMMANDS) {
       context.addIssue({ code: "custom", message: `an event may run at most ${MAX_EVENT_COMMANDS} commands` });

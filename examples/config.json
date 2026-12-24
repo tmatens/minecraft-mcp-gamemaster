@@ -160,11 +160,13 @@
       "cooldown_s": 600
     },
     "boss_fight": {
-      "description": "A boss fight: one strong zombie with guards, up to two minutes. Pick low health and few guards for a younger player. 'stayed: 1; left: 0' means the player won.",
+      "description": "A boss fight for one player or a team: one strong zombie with guards, up to two minutes. Low health and few guards for a younger player. 'left: 0' with 'stayed' 1 or more is a win.",
+      "max_players": 4,
       "numbers": {
         "health": {
           "min": 40,
-          "max": 300
+          "max": 300,
+          "per_player": true
         },
         "guards": {
           "min": 0,
@@ -173,7 +175,7 @@
       },
       "steps": [
         {
-          "command": "title {player} title {\"text\":\"BOSS FIGHT\",\"color\":\"dark_red\"}"
+          "command": "title {each_player} title {\"text\":\"BOSS FIGHT\",\"color\":\"dark_red\"}"
         },
         {
           "wait_ms": 3000
@@ -189,7 +191,7 @@
           "times": "guards"
         },
         {
-          "check": "execute at {player} if entity @e[type=minecraft:marker,tag=gm_ring,distance=..32]",
+          "check": "execute at {each_player} if entity @e[type=minecraft:marker,tag=gm_ring,distance=..32]",
           "as": "stayed",
           "end_event_if": "none"
         },

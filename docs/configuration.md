@@ -27,6 +27,13 @@ An event is a list of steps the character can start by name. The commands in it 
 
 **Numbers.** `numbers` are whole numbers the character may pick inside your range, used as `{name}` or as a step's `times`. One event can then be easy for a younger player and hard for an older one.
 
+**Teams.** `max_players` above 1 lets players do an event together, such as one boss for everybody. The players must be within 24 blocks of each other when it starts.
+
+- `{player}` is the first player of the team who is still in. Use it for what happens once, such as `summon`.
+- `{each_player}` runs the command once for every player who is still in. Use it for titles, effects and prizes. In a check it counts the players for whom the answer is yes.
+- A number with `"per_player": true` is multiplied by the size of the team, up to 1000. Use it for a boss's health.
+- A player who dies or leaves is out, and the others go on. The event stops when nobody is left. The result names everybody who took part and who was out before the end.
+
 **Choices.** `choices` are lists the character picks from: each option has a name the character sees, and the piece of command you wrote for it. An option can be a whole command, and can use the numbers and the other choices. A choice the character leaves out is picked at random.
 
 **Texts.** `texts` are words the character makes up, such as the name of a boss. Only letters, digits, spaces, `-` and `'` are accepted, and `never_say` applies.
@@ -56,11 +63,11 @@ Together they let the character invent its own version of an event from parts yo
 }
 ```
 
-**Long events.** An event with more than ten seconds of waiting runs in the background, and the character is told how it ended. Every check it has reached is asked again every two seconds while it waits. The event stops, and is not reported as won, when its player dies or leaves. This needs the game's death messages to be on.
+**Long events.** An event with more than ten seconds of waiting runs in the background, and the character is told how it ended. Every check it has reached is asked again every two seconds while it waits. The event stops, and is not reported as won, when its player dies or leaves, or the last player of a team does. This needs the game's death messages to be on.
 
 **Cleanup.** `cleanup` runs before the first step and at the end, even when a step fails. If the player has left or the server does not answer, the cleanup stays owed and runs when that player is next online.
 
-**While an event runs,** its player cannot be moved, and `shoo_monsters` is refused because it would take the boss too.
+**While an event runs,** the players in it cannot be moved, and `shoo_monsters` is refused because it would take the boss too.
 
 **Writing a fight**
 
