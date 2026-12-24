@@ -12,6 +12,10 @@ const command = z
   .max(1000)
   .regex(/^[^\r\n]+$/);
 
+/** A command by its first word, without the slash. */
+const commandName = z.string().regex(/^[a-z0-9_-]{1,32}(?::[a-z0-9_-]{1,32})?$/, "use the name of a command without the slash, such as duel");
+const expected = z.string().trim().min(1).max(200);
+
 const place = z.strictObject({ dimension: resource, x: z.int(), y: z.int(), z: z.int() });
 
 const MAX_EVENT_COMMANDS = 300;
@@ -23,6 +27,11 @@ export const EACH_PLAYER = "{each_player}";
 const event = z
   .strictObject({
     description: z.string().min(1).max(200),
+    /**
+     * Commands the server must have, for an event that uses a plugin. While one is missing, the
+     * character does not see the event.
+     */
+    requires: z.array(commandName).max(5).default([]),
     /**
      * A question each player must answer with a click on Yes before the event starts, for an event that
      * can hurt or annoy. The gateway asks it, so the character cannot be talked out of it. It may use
@@ -55,6 +64,9 @@ const event = z
      * Commands may use {player}, which is always one configured player name, and the numbers above.
      * "times" repeats a command: a fixed count, or the name of a number.
      *
+     * "expect" is what the answer to a command contains when it worked, or a list of such texts. With
+     * any other answer the event breaks off. The game's own refusals are recognised without it.
+     *
      * A "check" is a command that asks the game a yes-or-no question, written as "execute if ..." or
      * "execute unless ...", with "at {player}" in between when the place matters. The character is told only the count under the name in "as" (0 for no),
      * never the game's own words. "end_event_if" stops the event there and goes to the cleanup, so a
@@ -64,7 +76,11 @@ const event = z
     steps: z
       .array(
         z.union([
-          z.strictObject({ command, times: z.union([z.int().min(1).max(50), id]).default(1) }),
+          z.strictObject({
+            command,
+            times: z.union([z.int().min(1).max(50), id]).default(1),
+            expect: z.union([expected.transform((text) => [text]), z.array(expected).min(1).max(5)]).optional(),
+          }),
           z.strictObject({ wait_ms: z.int().min(0).max(10_000) }),
           z.strictObject({
             check: command

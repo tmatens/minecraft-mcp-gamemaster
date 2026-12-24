@@ -14,6 +14,7 @@ import { Menus } from "./menu.ts";
 import { NotesStore } from "./notes.ts";
 import { OwedCleanups } from "./owed.ts";
 import { Rcon } from "./rcon.ts";
+import { Requirements } from "./requires.ts";
 import { Reminders } from "./reminders.ts";
 import { TreasureHunt } from "./treasure.ts";
 import { EventWatch } from "./watch.ts";
@@ -73,6 +74,12 @@ const jumps = new JumpWatch(rcon, announce);
 const menus = new Menus(rcon, (player, text) => pass({ type: "choice", player, text }), config.quiet_menus);
 menus.watch();
 const consent = new Consent(menus, config);
+const requirements = new Requirements(rcon, config.events);
+/** Tells the owner early what is off. The game may still be starting, so it asks until there is an answer. */
+const checkRequirements = (): void => {
+  requirements.check().catch(() => setTimeout(checkRequirements, 15_000).unref());
+};
+checkRequirements();
 const ownNames = namesInEvents(config.events);
 
 const { name: characterName, colour, away_message: awayMessage, problem_messages: problemMessages } = config.character;
@@ -131,8 +138,9 @@ const stopFollowing = followFile(
 
 const server = createGateway({
   token: readSecret(requireEnv("GAMEMASTER_TOKEN_FILE"), 32),
-  actions: createActions(config, rcon, { notes, deaths, reminders, owed, watch, treasure, jumps, menus, consent, announce }),
+  actions: createActions(config, rcon, { notes, deaths, reminders, owed, watch, treasure, jumps, menus, consent, requirements, announce }),
   bus,
+  beforeList: () => requirements.check(),
   onConnect: () => attendance.arrived(),
   status: async (askPlaying) => ({
     absent: attendance.absent ?? null,

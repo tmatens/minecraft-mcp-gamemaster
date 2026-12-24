@@ -13,12 +13,16 @@ import { DISTANCES, type Distance, type TreasureHunt } from "./treasure.ts";
 import { EventWatch } from "./watch.ts";
 import type { Consent } from "./consent.ts";
 import type { CommandRunner } from "./rcon.ts";
+import { Requirements } from "./requires.ts";
 
 /** A refusal or failure that is safe to show to the model. */
 export class ActionError extends Error {}
 
 const FAILED =
   /^(?:Unknown or incomplete command|Incorrect argument|Expected |Invalid |No entity was found|No player was found|That player does not exist|That position is not loaded)|<--\[HERE\]/m;
+
+/** An answer without its colours, on one line. */
+const plain = (text: string) => text.replace(/\u001b\[[0-9;]*m|\u00a7./g, "").replace(/\s+/g, " ");
 
 /** Counts uses in a sliding window. */
 export class RateLimiter {
@@ -127,6 +131,8 @@ const HOUR = 60 * MINUTE;
 export type Action = {
   description: string;
   input: z.ZodObject;
+  /** What to show right now, when that can change while the gateway runs. Undefined hides the action. */
+  shown?(): { description: string; input: z.ZodObject } | undefined;
   run(input: any): Promise<string>;
 };
 
@@ -164,11 +170,13 @@ export function createActions(
     jumps?: JumpWatch;
     menus?: Menus;
     consent?: Consent;
+    requirements?: Requirements;
     /** Tells the session how a long event ended. Without it every event is waited for. */
     announce?: (player: string, text: string) => void;
   } = {},
 ): Record<string, Action> {
   const { limiter = new RateLimiter(), settleMs = 1000, notes, deaths, reminders, owed, watch = new EventWatch(), treasure, jumps, menus, consent, announce } = options;
+  const { requirements = new Requirements(rcon, config.events) } = options;
   const player = z.enum(config.players as [string, ...string[]]);
   const unspeakable = speechFilter(config.never_say);
   /** Players on their way somewhere: no event starts for them until they have arrived. */
@@ -653,20 +661,27 @@ export function createActions(
       return `${name}${details.length > 0 ? ` (${details.join(". ")})` : ""}: ${event.description}`;
     };
     const teams = events.some((name) => config.events[name]!.max_players > 1);
-    actions["run_event"] = {
-      description:
-        "Run a scripted event the server owner approved. Some take numbers, which you choose inside the range shown, " +
-        "for example to make it easier for a younger player. Some take choices, so you can make up your own version; " +
-        "a choice you leave out is picked at random. " +
-        (teams ? "For a team, name one of them as the player and the others in with_players; they must be close together. " : "") +
-        events.map(summary).join(" "),
-      input: z.strictObject({
-        event: z.enum(events as [string, ...string[]]),
+    const describe = (names: string[]) =>
+      "Run a scripted event the server owner approved. Some take numbers, which you choose inside the range shown, " +
+      "for example to make it easier for a younger player. Some take choices, so you can make up your own version; " +
+      "a choice you leave out is picked at random. " +
+      (teams ? "For a team, name one of them as the player and the others in with_players; they must be close together. " : "") +
+      names.map(summary).join(" ");
+    const inputFor = (names: string[]) =>
+      z.strictObject({
+        event: z.enum(names as [string, ...string[]]),
         player,
         ...(teams ? { with_players: z.array(player).max(9).optional() } : {}),
         numbers: z.record(z.string().max(32), z.int()).optional(),
         choices: z.record(z.string().max(32), z.string().max(40)).optional(),
-      }),
+      });
+    actions["run_event"] = {
+      description: describe(events),
+      input: inputFor(events),
+      shown() {
+        const works = events.filter((name) => !requirements.lacks(name));
+        return works.length > 0 ? { description: describe(works), input: inputFor(works) } : undefined;
+      },
       async run({
         event: eventName,
         player: name,
@@ -721,6 +736,9 @@ export function createActions(
         // Twice, so an option may itself use a number or another choice. What the character typed holds no braces.
         const fill = (text: string) => once(once(text));
         const forPlayers = (text: string, first: string, each = first) => text.replaceAll(EACH_PLAYER, each).replaceAll("{player}", first);
+        await requirements.check(eventName);
+        const lacking = requirements.lacks(eventName);
+        if (lacking) throw new ActionError(`${eventName} is off: the server has no command /${lacking}`);
         const here = await online();
         for (const member of team) if (!here.includes(member)) throw new ActionError(`${member} is not online`);
         for (const member of team.slice(1)) {
@@ -781,11 +799,11 @@ export function createActions(
            * them. The game refuses a command for somebody who just left, before the log has said so. That
            * is no reason to end it for the others, so it waits a moment for the log to catch up.
            */
-          const act = async (text: string, send: (filled: string, about: string) => Promise<void>): Promise<void> => {
+          const act = async (text: string, send: (filled: string, about: string, first: string) => Promise<void>): Promise<void> => {
             const filled = fill(text);
             const attempt = async (first: string, each: string): Promise<boolean> => {
               try {
-                await send(forPlayers(filled, first, each), each);
+                await send(forPlayers(filled, first, each), each, first);
                 return true;
               } catch (error) {
                 if (team.length === 1) throw error;
@@ -865,8 +883,14 @@ export function createActions(
               }
               const times = typeof step.times === "number" ? step.times : amount(step.times);
               for (let done = 0; done < times; done++) {
-                await act(step.command, async (text) => {
-                  await command(text);
+                await act(step.command, async (text, about, first) => {
+                  const answer = plain(await command(text));
+                  const good = step.expect?.map((words) => plain(forPlayers(fill(words), first, about)));
+                  if (good && !good.some((words) => answer.includes(words))) {
+                    // For the owner only: a plugin's answer can hold words that a player chose.
+                    console.error(`${eventName}: expected ${JSON.stringify(good)}, but the answer was ${JSON.stringify(answer.slice(0, 300))}`);
+                    throw new ActionError("a command did not give the answer that means it worked");
+                  }
                   acted = true;
                 });
               }
