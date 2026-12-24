@@ -8,6 +8,7 @@ import { DeathLog, parseDeathLocation } from "./deaths.ts";
 import { EventBus, followFile, namesInEvents, parseLine, type ParsedEvent } from "./events.ts";
 import { EventGate } from "./gate.ts";
 import { auditLog } from "./log.ts";
+import { JumpWatch } from "./jump.ts";
 import { NotesStore } from "./notes.ts";
 import { OwedCleanups } from "./owed.ts";
 import { Rcon } from "./rcon.ts";
@@ -66,6 +67,7 @@ const watch = new EventWatch();
 const announce = (player: string, text: string) => pass({ type: "result", player, text });
 const treasure = new TreasureHunt(rcon, config.players, announce, dataDir ? join(dataDir, "treasure.json") : undefined);
 treasure.watch();
+const jumps = new JumpWatch(rcon, announce);
 const ownNames = namesInEvents(config.events);
 
 const { name: characterName, colour, away_message: awayMessage, problem_messages: problemMessages } = config.character;
@@ -101,8 +103,8 @@ const stopFollowing = followFile(
     const event = parseLine(line, players, ownNames);
     if (!event) return;
     if (event.type === "chat" && attendance.heard(event.text) && attendance.absent) sayAway(attendance.absent);
-    if (event.type === "death") watch.note(event.player, "died");
-    if (event.type === "leave") watch.note(event.player, "left the game");
+    const gone = event.type === "death" ? "died" : event.type === "leave" ? "left the game" : undefined;
+    if (gone) for (const one of [watch, jumps]) one.note(event.player, gone);
     if (event.type === "death") {
       // Ask the game where, right away: it only remembers the latest death.
       rcon
@@ -123,7 +125,7 @@ const stopFollowing = followFile(
 
 const server = createGateway({
   token: readSecret(requireEnv("GAMEMASTER_TOKEN_FILE"), 32),
-  actions: createActions(config, rcon, { notes, deaths, reminders, owed, watch, treasure, announce }),
+  actions: createActions(config, rcon, { notes, deaths, reminders, owed, watch, treasure, jumps, announce }),
   bus,
   onConnect: () => attendance.arrived(),
   status: async (askPlaying) => ({
@@ -156,6 +158,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     stopFollowing();
     reminders.close();
     treasure.close();
+    jumps.close();
     rcon.close();
     server.close();
     server.closeAllConnections();
