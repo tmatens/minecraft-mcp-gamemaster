@@ -12,13 +12,14 @@ import { auditLog } from "./log.ts";
 import { JumpWatch } from "./jump.ts";
 import { Menus } from "./menu.ts";
 import { NotesStore } from "./notes.ts";
+import { PlayerLevels } from "./levels.ts";
 import { OwedCleanups } from "./owed.ts";
 import { Races } from "./race.ts";
 import { Rcon } from "./rcon.ts";
 import { Requirements } from "./requires.ts";
 import { Reminders } from "./reminders.ts";
 import { TreasureHunt } from "./treasure.ts";
-import { EventWatch } from "./watch.ts";
+import { DIED, EventWatch } from "./watch.ts";
 import { createGateway, type AuditEntry, type HeardEntry } from "./server.ts";
 
 const config = loadConfig(requireEnv("GAMEMASTER_CONFIG"));
@@ -35,6 +36,7 @@ const deaths = new DeathLog(dataDir ? join(dataDir, "deaths.json") : undefined);
 const players = new Set(config.players);
 const bus = new EventBus();
 const record: (entry: AuditEntry | HeardEntry) => void = auditLog(auditFile);
+const levels = new PlayerLevels(config.start_levels, dataDir ? join(dataDir, "levels.json") : undefined);
 const owed = new OwedCleanups(dataDir ? join(dataDir, "owed.json") : undefined);
 /** Pays the cleanups a player still owes from an event that could not finish. */
 const settleOwed = async (player: string) => {
@@ -128,7 +130,7 @@ const stopFollowing = followFile(
       faceSpeaker(event.player);
     }
     if (event.type === "chat" && attendance.heard(event.text) && attendance.absent) sayAway(attendance.absent);
-    const gone = event.type === "death" ? "died" : event.type === "leave" ? "left the game" : undefined;
+    const gone = event.type === "death" ? DIED : event.type === "leave" ? "left the game" : undefined;
     if (gone) for (const one of [watch, jumps]) one.note(event.player, gone);
     if (event.type === "death") {
       // Ask the game where, right away: it only remembers the latest death.
@@ -150,7 +152,7 @@ const stopFollowing = followFile(
 
 const server = createGateway({
   token: readSecret(requireEnv("GAMEMASTER_TOKEN_FILE"), 32),
-  actions: createActions(config, rcon, { notes, deaths, reminders, owed, watch, treasure, jumps, races, menus, consent, requirements, announce }),
+  actions: createActions(config, rcon, { notes, deaths, reminders, owed, levels, watch, treasure, jumps, races, menus, consent, requirements, announce }),
   bus,
   beforeList: () => requirements.check(),
   onConnect: () => attendance.arrived(),
