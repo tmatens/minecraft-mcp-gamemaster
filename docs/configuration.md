@@ -9,6 +9,8 @@
 | `places` | Named landing spots. A move is refused if the spot is blocked or has no floor |
 | `items` | Approved items, and the most per gift |
 | `events` | Scripts you wrote, such as a boss fight or a prize. See [Events](#events) |
+| `look_nearby` | `true` lets the character look at blocks and into chests within 5 blocks of a player. Off unless you turn it on. See [Looking around](#looking-around) |
+| `trades` | Swaps the character may offer, at your price. See [Trades](#trades) |
 | `quick_races` | Whether the character may start a race on a course the gateway makes up. On unless you turn it off. See [Races](#races) |
 | `tracks` | Race tracks you built |
 | `effects` | Effects it may give, each with the longest time and the strength |
@@ -26,6 +28,26 @@ Set `treasure_hunts_per_hour` in `limits` to let the character hide a barrel wit
 - The barrel sparkles for a player within 14 blocks.
 - A result event says when it was found and which players were next to it.
 - If a player puts something of their own in the barrel, it stays.
+
+## Looking around
+
+`"look_nearby": true` adds three actions. All of them only look, from where a player stands, and none reaches further than 5 blocks, except to the walls of a room (16 blocks).
+
+- `count_nearby` adds up items the player carries and items in chests, barrels and shulker boxes. "What do I still need for 15 bookshelves?" then includes the chests.
+- `find_blocks` counts one kind of block and says where the nearest ones are.
+- `check_room` measures the room a player stands in and finds places darker than a light level.
+
+The gateway cannot tell whose chest it is, so a player who stands next to somebody else's chest can have it counted. That is why this is off at first. `limits.looks_per_player_per_hour` is 20 unless you change it.
+
+## Trades
+
+```json
+"trades": {
+  "lapis": { "takes": { "item": "minecraft:iron_ingot", "count": 16 }, "gives": { "item": "minecraft:lapis_lazuli", "count": 8 } }
+}
+```
+
+The character can offer these swaps and cannot change the price. The player clicks yes on their own screen before anything is taken. If the game refuses to hand over the other half, the player gets their items back. `limits.trades_per_player_per_hour` is 6 unless you change it. Avoid a pair of trades that makes something out of nothing, such as iron to lapis and more iron back.
 
 ## Races
 

@@ -180,6 +180,8 @@ const event = z
     }
   });
 
+const tradeCount = z.int().min(1).max(64);
+
 export const configSchema = z.strictObject({
   character: z.strictObject({
     name: z.string().regex(/^[A-Za-z0-9_ ]{1,24}$/),
@@ -228,6 +230,15 @@ export const configSchema = z.strictObject({
    * command a player types. Commands over RCON are answered as always.
    */
   quiet_menus: z.boolean().default(false),
+  /**
+   * Whether the character may look at the blocks around a player and into chests within 5 blocks of
+   * them. It also sees a chest that belongs to somebody else, so it is off unless you turn it on.
+   */
+  look_nearby: z.boolean().default(false),
+  /** Swaps the character may offer, at your price. The player gives "takes" and gets "gives". */
+  trades: z
+    .record(id, z.strictObject({ takes: z.strictObject({ item: resource, count: tradeCount }), gives: z.strictObject({ item: resource, count: tradeCount }) }))
+    .default({}),
   /** What players call each other in chat, so "take me to Rob" counts as asking to go to Robin_Test. */
   nicknames: z.record(playerName, z.array(word).max(10)).default({}),
   /** Words a player can write to ask to be brought to any other player, such as "regroup". */
@@ -245,6 +256,9 @@ export const configSchema = z.strictObject({
       world_changes_per_hour: z.int().min(0).default(6),
       /** Searches for the nearest structure or biome. They are slow for the server, so few. */
       lookups_per_hour: z.int().min(0).default(12),
+      /** Looks at the blocks and chests around a player. Each one takes the server a few dozen quick questions. */
+      looks_per_player_per_hour: z.int().min(0).default(20),
+      trades_per_player_per_hour: z.int().min(0).default(6),
       /** Experience levels in one gift. 0 turns the action off. They count as gifts. */
       levels_per_gift: z.int().min(0).max(100).default(0),
       /** Treasure hunts put a barrel with approved items into the world for a while. 0 turns them off. */

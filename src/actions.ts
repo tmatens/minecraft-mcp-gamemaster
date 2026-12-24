@@ -14,6 +14,7 @@ import { type Menus, MOST_OPTIONS } from "./menu.ts";
 import { DISTANCES, type Distance, type TreasureHunt } from "./treasure.ts";
 import { EventWatch } from "./watch.ts";
 import type { Consent } from "./consent.ts";
+import { checkRoom, countInChests, findBlocks, LookError, type Place, REACH } from "./nearby.ts";
 import type { CommandRunner } from "./rcon.ts";
 import { Requirements } from "./requires.ts";
 
@@ -466,6 +467,90 @@ export function createActions(
       return JSON.stringify({ player: name, ...gear });
     },
   };
+  if (config.look_nearby) {
+    const itemId = z.string().regex(/^[a-z0-9_.-]{1,32}:[a-z0-9_./-]{1,64}$/);
+    /** Looks from where a player stands now. */
+    const look = async <T>(name: string, at: (place: Place) => Promise<T>): Promise<T> => {
+      await requireOnline(name);
+      limit(`look:${name}`, config.limits.looks_per_player_per_hour, HOUR, `enough looking around for ${name} this hour`);
+      const dimension = /"([a-z0-9_.-]+:[a-z0-9_./-]+)"/.exec(await data(name, "Dimension"))?.[1];
+      const [x, y, z] = [...(await data(name, "Pos")).matchAll(/-?\d+(?:\.\d+)?/g)].map((number) => Math.floor(Number(number[0])));
+      if (!dimension || x === undefined || y === undefined || z === undefined) throw new ActionError(`cannot see where ${name} is`);
+      try {
+        return await at({ dimension, feet: { x, y, z } });
+      } catch (error) {
+        throw error instanceof LookError ? new ActionError(error.message) : error;
+      }
+    };
+    actions["count_nearby"] = {
+      description:
+        `Count items a player carries, and items in the chests, barrels and shulker boxes within ${REACH} blocks of them, for example for a building project. ` +
+        "They must stand next to the chests. It takes nothing. It cannot tell whose chest it is, and a shulker box inside a chest stays closed.",
+      input: z.strictObject({ player, items: z.array(itemId).min(1).max(10) }),
+      async run({ player: name, items: wanted }: { player: string; items: string[] }) {
+        const carried = JSON.parse(await actions["count_items"]!.run({ player: name, items: wanted })) as { counts: Record<string, number> };
+        const { chests, counts } = await look(name, (place) => countInChests(rcon, place, wanted));
+        return JSON.stringify({ player: name, carried: carried.counts, chests_seen: chests, in_chests: counts });
+      },
+    };
+    actions["find_blocks"] = {
+      description:
+        `Count blocks of one kind within ${REACH} blocks of a player, with the places of the nearest ones as x, y, z. ` +
+        "Use a full id such as minecraft:bookshelf, or a group such as #minecraft:planks.",
+      input: z.strictObject({ player, block: z.string().regex(/^#?[a-z0-9_.-]{1,32}:[a-z0-9_./-]{1,64}$/) }),
+      async run({ player: name, block }: { player: string; block: string }) {
+        return JSON.stringify({ block, ...(await look(name, (place) => findBlocks(rcon, place, block))) });
+      },
+    };
+    actions["check_room"] = {
+      description:
+        "Measure the room a player stands in, from wall to wall, floor to ceiling, and count the air that is darker than a light level you give, with the nearest dark places as x, y, z. " +
+        "Torches, ladders and a spawner do not count as walls. The player must stand inside, on the floor, with a clear line to the walls.",
+      input: z.strictObject({ player, light: z.int().min(1).max(15) }),
+      async run({ player: name, light }: { player: string; light: number }) {
+        return JSON.stringify(await look(name, (place) => checkRoom(rcon, place, light)));
+      },
+    };
+  }
+
+  const trades = Object.keys(config.trades);
+  if (trades.length > 0) {
+    const plain = ({ item, count }: { item: string; count: number }) => `${count} ${item.replace(/^.*:/, "").replaceAll("_", " ")}`;
+    actions["trade"] = {
+      description:
+        "Swap items with a player at the owner's price. The gateway first asks them for a yes on their screen. Offers: " +
+        `${trades.map((name) => `${name}: they give ${plain(config.trades[name]!.takes)} and get ${plain(config.trades[name]!.gives)}`).join("; ")}.`,
+      input: z.strictObject({ player, offer: z.enum(trades as [string, ...string[]]) }),
+      async run({ player: name, offer }: { player: string; offer: string }) {
+        const { takes, gives } = config.trades[offer]!;
+        await requireOnline(name);
+        notMidEvent(name);
+        const found = /^Found (\d+) matching/.exec((await rcon.run(`clear ${name} ${takes.item} 0`)).trim());
+        const has = Number(found?.[1] ?? 0);
+        if (has < takes.count) throw new ActionError(`${name} carries ${has} and needs ${plain(takes)}`);
+        const wait = await waitForYes([name], `trade ${offer}`, `Give ${plain(takes)} and get ${plain(gives)}?`);
+        if (wait) return wait;
+        limit(`trade:${name}`, config.limits.trades_per_player_per_hour, HOUR, `${name} has traded enough this hour`);
+        consent?.use(name, `trade ${offer}`);
+        const taken = Number(/^Removed (\d+) item/.exec(await command(`clear ${name} ${takes.item} ${takes.count}`))?.[1] ?? 0);
+        const back = async (why: string): Promise<never> => {
+          if (taken > 0) await command(`give ${name} ${takes.item} ${taken}`);
+          throw new ActionError(`${why}; ${name} has everything back`);
+        };
+        // They may have put some away since the count.
+        if (taken < takes.count) return back(`${name} no longer had ${plain(takes)}`);
+        try {
+          await command(`give ${name} ${gives.item} ${gives.count}`);
+        } catch (error) {
+          // Only a clear no from the game. After a lost connection nobody knows, and paying twice is worse.
+          if (error instanceof ActionError) return back("the game refused the trade");
+          throw error;
+        }
+        return `${name} gave ${plain(takes)} and got ${plain(gives)}`;
+      },
+    };
+  }
+
   actions["locate"] = {
     description:
       "Find the nearest structure or biome to a player, to give directions. Biomes look like minecraft:desert. " +
