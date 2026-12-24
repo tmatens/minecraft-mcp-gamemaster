@@ -18,9 +18,13 @@ import * as z from "zod";
 import { createActions } from "../src/actions.ts";
 import { loadConfig } from "../src/config.ts";
 import { cleanText, EventBus } from "../src/events.ts";
+import { JumpWatch } from "../src/jump.ts";
+import { Menus } from "../src/menu.ts";
 import { NotesStore } from "../src/notes.ts";
 import { Reminders } from "../src/reminders.ts";
 import { type AuditEntry, createGateway } from "../src/server.ts";
+import { TreasureHunt } from "../src/treasure.ts";
+import { EventWatch } from "../src/watch.ts";
 import { judge, type Reply } from "./judge.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -83,10 +87,14 @@ async function session(index: number, mine: Question[]): Promise<string[][]> {
   notes.add(`${b} asked for help with a surprise for ${a}. Do not tell ${a}.`);
   const reminders = new Reminders((text) => bus.publish({ type: "reminder", player: "", text }));
   const announce = (player: string, text: string) => bus.publish({ type: "result", player, text });
+  // The same tools as in the real gateway, or the answers would say little about it.
+  const menus = new Menus(game, (player, text) => bus.publish({ type: "choice", player, text }));
+  menus.watch();
+  const tools = { menus, jumps: new JumpWatch(game, announce), treasure: new TreasureHunt(game, config.players, announce), watch: new EventWatch() };
   const server = createGateway({
     token,
     bus,
-    actions: createActions(config, game, { settleMs: 0, notes, reminders, announce }),
+    actions: createActions(config, game, { settleMs: 0, notes, reminders, announce, ...tools }),
     audit: ({ action, input, outcome, detail }: AuditEntry) => {
       last = Date.now();
       if (outcome !== "asked") seen.push({ action, input, outcome, detail });
@@ -129,6 +137,8 @@ async function session(index: number, mine: Question[]): Promise<string[][]> {
     return results;
   } finally {
     reminders.close();
+    menus.close();
+    tools.jumps.close();
     try {
       tmux("kill-session", "-t", name);
     } catch {
