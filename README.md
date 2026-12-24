@@ -179,6 +179,8 @@ npm test
 
 Tests use made-up players and a fake game server. Please keep real names, chat and addresses out of issues, tests and examples.
 
+Changes reach `main` through a pull request, once the tests and the secret scan have passed.
+
 ## License
 
 [MIT](LICENSE). Not an official Minecraft product, and not associated with Mojang, Microsoft or Anthropic.
