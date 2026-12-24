@@ -64,6 +64,10 @@ const game = {
     if (path) return values[path] ? `Player has the following entity data: ${values[path]}` : "Found no elements";
     if (command.startsWith("dialog show")) return "Displayed dialog to player";
     if (command.startsWith("clear ")) return "No items were found on player";
+    // Flat, open land, and both of them close together.
+    if (command.endsWith("data get entity @s Pos")) return `Player has the following entity data: ${values["Pos"]}`;
+    if (command.startsWith("data get entity @e[type=minecraft:marker")) return "Marker has the following entity data: 64.0d";
+    if (command.includes(" if loaded ") || command.includes(" unless block ") || /if entity @a\[name=\w+,distance=/.test(command)) return "Test passed";
     return command.startsWith("execute if") ? "Test failed" : "";
   },
 };
