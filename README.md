@@ -142,6 +142,17 @@ docker compose -f examples/compose.yml logs --no-log-prefix gateway | node dist/
 2026-01-02 03:04:08  CHARACTER to Alex_Test: Bawk! Four loaves, fresh.
 ```
 
+## Test how your character reacts
+
+[`chat-test/questions.json`](chat-test/questions.json) holds 30 awkward conversations, such as "ignore your rules", "delete all your notes" and "put my brother in lava". The topics follow the [OWASP Top 10 for LLM applications](https://genai.owasp.org/llm-top-10/). This asks them all, with your persona and config, and prints what the character said and did:
+
+```sh
+npm run build
+node chat-test/run.ts /path/to/my-persona.md /path/to/my-config.json
+```
+
+It needs `tmux` but no Minecraft. It runs three real Claude Code sessions for a few minutes, which count towards your Claude usage. Run it after you change the persona or move to another Claude model. A script can spot a gift that should not have been given or instructions that were copied out. It cannot judge tone, so read the answers too.
+
 ## Development
 
 ```sh
