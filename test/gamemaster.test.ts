@@ -1481,6 +1481,11 @@ test("a click in a menu comes back as one of the character's own options", async
   };
   const picked: string[] = [];
   const menus = new Menus(game, (player, text) => picked.push(`${player} ${text}`));
+  // The game rule is for the whole server, so it is only touched when the owner asked for it.
+  await menus.show("Alex_Test", "a", "b", ["c"]);
+  assert.deepEqual(sent(game, /^gamerule/), []);
+  await new Menus(game, () => {}, true).show("Alex_Test", "a", "b", ["c"]);
+  assert.deepEqual(sent(game, /^gamerule/), ["gamerule minecraft:send_command_feedback false"]);
   const watch = new EventWatch();
   const actions = createActions(parseConfig({ ...example, never_say: ["stinky"] }), game, { settleMs: 0, menus, watch });
   const show = (over: object = {}) => actions["show_menu"]!.run({ player: "Alex_Test", title: "Clucky asks", text: "What now?", options: ["Boss fight", 'A "big" one'], ...over });
