@@ -586,19 +586,24 @@ function teamArena(overrides: object = {}) {
   const team = ["Alex_Test", "Robin_Test", "Sam_Test"];
   const game = new FakeGame();
   game.online = team.join(", ");
-  const world = { boss: "Test passed. Count: 1", far: "" };
+  const world = { boss: "Test passed. Count: 1", far: "", dead: "" };
   const run = game.run.bind(game);
   game.run = async (text: string) => {
     if (text === "list") return run(text);
     const name = /^(?:execute at|title|effect give|say) (\w+)/.exec(text)?.[1];
     if (name && !game.online.includes(name)) {
       game.commands.push(text);
-      return "No entity was found";
+      return text.startsWith("execute at") ? "" : "No entity was found";
     }
-    if (text.includes("if entity @a[name=")) return text.includes(`name=${world.far},`) ? "Test failed" : "Test passed. Count: 1";
+    const alive = /if entity @e\[type=minecraft:player,name=(\w+)\]/.exec(text)?.[1];
+    if (alive) return game.online.includes(alive) && alive !== world.dead ? "Test passed. Count: 1" : "Test failed";
+    const who = /if entity @a\[name=(\w+),/.exec(text);
+    // Like the real game: no answer at all for a no after "at <player>".
+    if (who) return who[1] === world.far ? "" : "Test passed. Count: 1";
     if (!text.includes(" if entity ")) return run(text);
     game.commands.push(text);
-    return text.includes("tag=ring") ? "Test passed. Count: 1" : world.boss;
+    if (text.includes("tag=ring")) return name === world.far ? "" : "Test passed. Count: 1";
+    return world.boss;
   };
   const fight = {
     description: "A test.",
@@ -684,6 +689,34 @@ test("a team fight is lost when everybody is out, and a leaver does not end it f
   assert.deepEqual(owed.for("Alex_Test").map((debt) => debt.commands), [["effect clear Alex_Test", "kill @e[tag=boss]"]]);
   assert.deepEqual(owed.players(), ["Alex_Test"]);
   assert.equal(sent(game, /^kill/).length, 2);
+});
+
+test("who runs away does not count as staying, alone or in a team", async () => {
+  const { world, watch, results, start } = teamArena();
+  await start();
+  await sleep(50);
+  world.far = "Alex_Test";
+  await sleep(3200);
+  assert.deepEqual(results, []);
+  world.boss = "Test failed";
+  await sleep(3200);
+  assert.deepEqual(results, ["ran fight for Alex_Test, Robin_Test, Sam_Test; stayed: 2; left: 0"]);
+  // Alone, running away ends the fight. A death in the meantime is told as a death.
+  for (const [dies, ending] of [
+    [false, /^ran fight for Alex_Test; stayed: 0; left: 1$/],
+    [true, /^stopped fight: Alex_Test died before a win was seen/],
+  ] as const) {
+    const alone = teamArena();
+    await alone.start([]);
+    await sleep(50);
+    alone.world.far = "Alex_Test";
+    if (dies) alone.world.dead = "Alex_Test";
+    await sleep(2200);
+    if (dies) alone.watch.note("Alex_Test", "died");
+    await sleep(1800);
+    assert.match(alone.results[0]!, ending);
+  }
+  assert.equal(watch.player, undefined);
 });
 
 test("a team is checked before anything starts", async () => {

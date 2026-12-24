@@ -663,11 +663,11 @@ export function createActions(
            * them. The game refuses a command for somebody who just left, before the log has said so. That
            * is no reason to end it for the others, so it waits a moment for the log to catch up.
            */
-          const act = async (text: string, send: (filled: string) => Promise<void>): Promise<void> => {
+          const act = async (text: string, send: (filled: string, about: string) => Promise<void>): Promise<void> => {
             const filled = fill(text);
             const attempt = async (first: string, each: string): Promise<boolean> => {
               try {
-                await send(forPlayers(filled, first, each));
+                await send(forPlayers(filled, first, each), each);
                 return true;
               } catch (error) {
                 if (team.length === 1) throw error;
@@ -694,8 +694,15 @@ export function createActions(
             // Asked for each player, it counts the players for whom the answer is yes.
             const perPlayer = fill(step.check).includes(EACH_PLAYER);
             let count = 0;
-            await act(step.check, async (question) => {
+            await act(step.check, async (question, about) => {
               const text = (await rcon.run(question)).trim();
+              // After "at <player>" the game says nothing at all for a no, and also for a player who is dead or gone.
+              // "@e" finds only the living, so this tells the two apart. For a death the log gets time to say so.
+              if (text === "" && question.startsWith("execute at ")) {
+                if (/^Test passed/.test((await rcon.run(`execute if entity @e[type=minecraft:player,name=${about}]`)).trim())) return;
+                await sleep(LOG_DELAY_MS);
+                if (!watch.playing.includes(about)) return;
+              }
               // Only a count leaves here: the game's answer can hold names that anybody chose.
               const answer = /^Test passed(?:[.,] count: (\d+))?/i.exec(text);
               if (!answer && !/^Test failed/i.test(text)) throw new ActionError(`the game did not answer the check "${step.as}"`);
