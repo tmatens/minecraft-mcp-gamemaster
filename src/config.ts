@@ -19,7 +19,7 @@ const expected = z.string().trim().min(1).max(200);
 const place = z.strictObject({ dimension: resource, x: z.int(), y: z.int(), z: z.int() });
 
 const point = z.strictObject({ x: z.int(), y: z.int(), z: z.int() });
-const track = z
+export const track = z
   .strictObject({
     description: z.string().min(1).max(200),
     dimension: resource.default("minecraft:overworld"),
@@ -193,6 +193,8 @@ export const configSchema = z.strictObject({
   events: z.record(id, event).default({}),
   /** Courses for races. */
   tracks: z.record(id, track).default({}),
+  /** Whether a race may also run on a course the gateway makes up where the players stand. It places no blocks. */
+  quick_races: z.boolean().default(true),
   /**
    * After a click in a menu, the game tells the player "Triggered [gm_pick]". The only way to hide it
    * is the game rule send_command_feedback, which also hides what the game answers to any other

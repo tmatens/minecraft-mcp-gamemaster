@@ -9,7 +9,8 @@
 | `places` | Named landing spots. A move is refused if the spot is blocked or has no floor |
 | `items` | Approved items, and the most per gift |
 | `events` | Scripts you wrote, such as a boss fight or a prize. See [Events](#events) |
-| `tracks` | Courses for races. See [Races](#races) |
+| `quick_races` | Whether the character may start a race on a course the gateway makes up. On unless you turn it off. See [Races](#races) |
+| `tracks` | Race tracks you built |
 | `effects` | Effects it may give, each with the longest time and the strength |
 | `sounds`, `particles` | Sounds it may play and particles it may show |
 | `world` | Whether it may change the time of day and the weather. Both are off unless you turn them on |
@@ -28,7 +29,19 @@ Set `treasure_hunts_per_hour` in `limits` to let the character hide a barrel wit
 
 ## Races
 
-Set out a course in your world and add it to `tracks`. The character can then start a race on it, for one player against the clock or for several.
+There is nothing to set up. When a player asks for a race, the gateway makes up a course on the land around them and runs it, for one player against the clock or for several.
+
+- The character picks a length: `short` (about 100 blocks), `medium` (200) or `long` (300). `again` runs the last course once more, with its best times. A new course starts with none.
+- The course begins and ends where the player stands. It keeps to ground a player can walk on, goes round water and steep places, and goes out and back where a loop does not fit.
+- It places no blocks. A tall column of sparkles marks the next checkpoint, and the screen shows an arrow and the distance.
+- It needs open ground in the overworld: not a cave, a roof or a tree top. In a small clearing or on a small island only the short one may fit.
+- It only knows the ground in steps of ten blocks, so there can be a fence, a wall or a ditch on the way. Going around is fine, as only the checkpoints count. The character can stop a race.
+
+Set `"quick_races": false` to turn this off.
+
+### A track of your own
+
+If you built a race track, add it to `tracks` as well.
 
 ```json
 "tracks": {
@@ -53,14 +66,16 @@ To find a position, stand there, press F3 and read "Block". `radius` is how clos
 | `max_players` | 4 | The most in one race, up to 10 |
 | `record_sign` | true | Lets the record float over the finish |
 
-- Everybody must be within 16 blocks of the start. The character can bring players there if you also make the start one of your `places`.
-- Each racer sees 3, 2, 1, GO!, then the time and the next point, with sparkles where it is. Who leaves the start too early has to go back to it.
+For both kinds of race:
+
+- Everybody must be within 16 blocks of the start. For your own track, the character can bring players there if you also make the start one of your `places`.
+- Each racer sees 3, 2, 1, GO!, then the time and the way to the next point. Who leaves the start too early has to go back to it.
 - The character can give somebody a head start of up to 60 seconds. Each time counts from the racer's own signal, so records stay fair.
 - Times are good to about a tenth of a second. Two racers less than a twentieth apart at the finish are tied.
 - Who dies, leaves the server or switches to creative mode does not get a time. Riding, gliding and ender pearls are allowed, so agree on that before the race.
-- The best time of each player is kept in `races.json` in the data folder. When you change the course, its records start again.
+- The best time of each player on a track is kept in `races.json` in the data folder. When you change the track, its records start again.
 - No event can run during a race. The character can stop a race early.
-- The floating record is a text in the world. After you remove a track, or turn the sign off, take it away while standing near it: `/kill @e[type=text_display,tag=gm_race_meadow]`.
+- The floating record, which only your own tracks have, is a text in the world. After you remove a track, or turn the sign off, take it away while standing near it: `/kill @e[type=text_display,tag=gm_race_meadow]`.
 - The game reports every RCON command to operators in chat, which is a few lines a second during a race. Set `broadcast-rcon-to-ops=false` in `server.properties` to turn that off.
 
 ## Events
