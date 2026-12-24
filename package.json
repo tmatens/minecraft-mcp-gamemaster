@@ -1,6 +1,6 @@
 {
   "name": "minecraft-mcp-gamemaster",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Let Claude run a Minecraft character through a small, locked-down set of actions",
   "license": "MIT",

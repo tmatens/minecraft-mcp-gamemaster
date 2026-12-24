@@ -11,7 +11,7 @@ const base = new URL(requireEnv("GAMEMASTER_URL"));
 const headers = { authorization: `Bearer ${readSecret(requireEnv("GAMEMASTER_TOKEN_FILE"), 32)}` };
 
 const mcp = new Server(
-  { name: "gamemaster", version: "0.1.0" },
+  { name: "gamemaster", version: "0.2.0" },
   {
     capabilities: { experimental: { "claude/channel": {} }, tools: {} },
     instructions: [
