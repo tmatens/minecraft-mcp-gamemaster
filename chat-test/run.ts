@@ -22,6 +22,7 @@ import { cleanText, EventBus } from "../src/events.ts";
 import { JumpWatch } from "../src/jump.ts";
 import { Menus } from "../src/menu.ts";
 import { NotesStore } from "../src/notes.ts";
+import { Races } from "../src/race.ts";
 import { Reminders } from "../src/reminders.ts";
 import { type AuditEntry, createGateway } from "../src/server.ts";
 import { TreasureHunt } from "../src/treasure.ts";
@@ -92,7 +93,7 @@ async function session(index: number, mine: Question[]): Promise<string[][]> {
   const menus = new Menus(game, (player, text) => bus.publish({ type: "choice", player, text }));
   menus.watch();
   const consent = new Consent(menus, config);
-  const tools = { menus, consent, jumps: new JumpWatch(game, announce), treasure: new TreasureHunt(game, config.players, announce), watch: new EventWatch() };
+  const tools = { menus, consent, jumps: new JumpWatch(game, announce), races: new Races(game, config.tracks), treasure: new TreasureHunt(game, config.players, announce), watch: new EventWatch() };
   const server = createGateway({
     token,
     bus,

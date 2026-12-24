@@ -19,6 +19,7 @@ import { JumpWatch } from "../src/jump.ts";
 import { MAX_NOTES, NotesStore } from "../src/notes.ts";
 import { OwedCleanups } from "../src/owed.ts";
 import { MAX_REMINDERS, Reminders } from "../src/reminders.ts";
+import { clock, Races, reaches } from "../src/race.ts";
 import { Requirements } from "../src/requires.ts";
 import { readableLine } from "../src/readable.ts";
 import { Rcon } from "../src/rcon.ts";
@@ -1685,4 +1686,124 @@ test("nobody is moved to another player without having asked for it or clicked y
   for (let more = 0; more < 4; more++) await move();
   await assert.rejects(move(), refused(/asked often enough/));
 });
+});
+
+/** Racers who follow a plan: milliseconds since the race was called -> where on the x axis they are. */
+function course(plans: Record<string, (ms: number) => number | undefined>, overrides: object = {}, path?: string) {
+  const track = { description: "A test.", start: { x: 0, y: 64, z: 0 }, checkpoints: [{ x: 50, y: 64, z: 0 }], finish: { x: 100, y: 64, z: 0 }, radius: 3, time_limit_s: 40, ...overrides };
+  const config = parseConfig({ ...example, players: Object.keys(plans), tracks: { meadow: track } });
+  const commands: string[] = [];
+  let called: number | undefined;
+  const game = {
+    async run(text: string): Promise<string> {
+      if (text === "list") return `There are 2 of a max of 9 players online: ${Object.keys(plans).join(", ")}`;
+      const who = /as @a\[name=(\w+),.*data get entity @s Pos$/.exec(text)?.[1];
+      if (!who) {
+        commands.push(text);
+        return "";
+      }
+      const x = plans[who]!(called === undefined ? 0 : performance.now() - called);
+      return x === undefined ? "" : `${who} has the following entity data: [${x + 0.5}d, 64.0d, 0.5d]`;
+    },
+  };
+  const watch = new EventWatch();
+  const told: string[] = [];
+  // A second lasts 50 ms here, so the signal comes 150 ms after the call.
+  const races = new Races(game, config.tracks, path, { lookMs: 1, secondMs: 50 });
+  const actions = createActions(config, game, { settleMs: 0, watch, races, announce: (player, text) => told.push(`${player}: ${text}`) });
+  const start = async (more: object = {}) => {
+    const input = { track: "meadow", player: Object.keys(plans)[0], with_players: Object.keys(plans).slice(1), ...more };
+    const answer = await actions["start_race"]!.run(input);
+    called = performance.now();
+    return answer;
+  };
+  const result = async () => {
+    for (let waited = 0; told.length === 0 && waited < 3000; waited += 5) await sleep(5);
+    called = undefined;
+    return told.splice(0).join();
+  };
+  return { actions, commands, watch, races, start, result };
+}
+
+/** Stands still until a moment, then runs at a speed in blocks per millisecond. Below the most that a player can do. */
+const runs = (from: number, speed = 0.09) => (ms: number) => Math.min(110, Math.max(0, ms - from) * speed);
+
+test("a point is reached on the way to the next look, not only at one", () => {
+  const at = (x: number, y = 0) => ({ x, y, z: 0 });
+  assert.equal(reaches(at(0), at(10), at(5), 1), 0.4);
+  assert.equal(reaches(at(5), at(10), at(5), 1), 0);
+  assert.equal(reaches(at(0), at(10), at(5, 2), 1), undefined);
+  assert.equal(reaches(at(0), at(3), at(5), 1), undefined);
+  assert.equal(reaches(at(10), at(20), at(5), 1), undefined);
+  assert.equal(reaches(at(0), at(0), at(5), 1), undefined);
+  assert.deepEqual([clock(32_414), clock(60_000), clock(59_996), clock(125_050)], ["32.41 s", "1:00.00 min", "1:00.00 min", "2:05.05 min"]);
+});
+
+test("a race is measured from the signal to the finish, and the records are kept", async () => {
+  const path = join(mkdtempSync(join(tmpdir(), "gm-")), "races.json");
+  const { actions, commands, start, result, watch } = course({ Alex_Test: runs(170), Robin_Test: runs(470) }, {}, path);
+  assert.match(await actions["race_records"]!.run({ track: "meadow" }), /nobody has finished/);
+  assert.match(await start(), /^the countdown for Alex_Test, Robin_Test on meadow has begun/);
+  await assert.rejects(start(), refused(/still running/));
+  const text = await result();
+  const times = /^Alex_Test: the race on meadow is over: 1\. Alex_Test (\d\.\d+) s \(the first track record\); 2\. Robin_Test (\d\.\d+) s \(their first time here\)$/.exec(text);
+  assert.ok(times, text);
+  // 97 blocks at 90 a second is 1.08 s, and they set off 0.02 s and 0.32 s after the signal.
+  assert.ok(Math.abs(Number(times[1]) - 1.1) < 0.06 && Math.abs(Number(times[2]) - 1.4) < 0.06, text);
+  assert.equal(watch.player, undefined);
+  const titles = commands.filter((text) => /^title Alex_Test title/.test(text)).map((text) => JSON.parse(text.slice(22)).text);
+  assert.deepEqual(titles, ["3", "2", "1", "GO!", "Finish!"]);
+  assert.match(commands.at(-1)!, /^execute in minecraft:overworld run summon minecraft:text_display 100\.5 67 0\.5 \{Tags:\["gm_race_meadow"\].*Alex_Test/);
+  assert.match(await actions["race_records"]!.run({ track: "meadow" }), /^1\. Alex_Test .*; 2\. Robin_Test /);
+  // Kept over a restart, but not for another course.
+  assert.equal(course({ Alex_Test: runs(0) }, {}, path).races.best("meadow").length, 2);
+  assert.equal(course({ Alex_Test: runs(0) }, { radius: 4 }, path).races.best("meadow").length, 0);
+  const again = course({ Robin_Test: runs(160), Alex_Test: runs(400) }, {}, path);
+  await again.start();
+  assert.match(await again.result(), /1\. Robin_Test \S+ s \(new track record, the old one was \S+ s by Alex_Test\); 2\. Alex_Test \S+ s \(their own best is/);
+});
+
+test("a head start gives an earlier signal, and each time counts from the player's own", async () => {
+  // Four seconds of 50 ms: Alex may go at 150 ms and Robin at 350 ms. Both are equally fast.
+  const { commands, start, result } = course({ Robin_Test: runs(360), Alex_Test: runs(160) }, { record_sign: false });
+  await assert.rejects(start({ with_players: [], head_starts: { Alex_Test: 4 } }), refused(/is not in the race/));
+  await start({ head_starts: { Alex_Test: 4 } });
+  const times = /1\. Alex_Test (\S+) s .*2\. Robin_Test (\S+) s/.exec(await result());
+  assert.ok(times && Math.abs(Number(times[1]) - Number(times[2])) < 0.06, String(times));
+  assert.ok(commands.some((text) => text === 'title Robin_Test actionbar {"text":"You start in 4"}'));
+  assert.ok(!commands.some((text) => text.includes("text_display")));
+});
+
+test("nobody wins a race by a false start, a short cut or being moved", async () => {
+  const lost = async (plan: (ms: number) => number | undefined, act: (race: ReturnType<typeof course>) => void = () => {}) => {
+    const race = course({ Alex_Test: plan }, { time_limit_s: 14 });
+    await race.start();
+    act(race);
+    const text = await race.result();
+    assert.equal(race.races.best("meadow").length, 0);
+    return text;
+  };
+  // Off before the signal, and never back.
+  assert.match(await lost(runs(0)), /Alex_Test did not finish: the time was up, before the first point/);
+  // Moved straight to the finish, past the checkpoint.
+  assert.match(await lost((ms) => (ms < 200 ? 0 : 100)), /the time was up, before the first point/);
+  // Creative mode or another dimension: the game finds nobody.
+  assert.match(await lost((ms) => (ms < 200 ? 0 : undefined)), /the time was up/);
+  assert.match(await lost(() => 0, ({ watch }) => watch.note("Alex_Test", "died")), /did not finish: died/);
+  assert.match(await lost(() => 0, ({ actions }) => void actions["stop_race"]!.run({})), /the race was stopped/);
+  assert.match(await lost(() => 0, ({ watch }) => watch.interrupt("was cut off")), /the race was stopped/);
+});
+
+test("a race starts only with everybody at the start, on a course that makes sense", async () => {
+  const far = course({ Alex_Test: () => 0, Robin_Test: () => 40 });
+  await assert.rejects(far.start(), refused(/Robin_Test is not at the start of meadow/));
+  assert.equal(far.watch.player, undefined);
+  await assert.rejects(course({ Alex_Test: () => 0, Robin_Test: () => 0 }, { max_players: 1 }).start(), refused(/up to 1 players/));
+  assert.throws(() => course({}, { checkpoints: [{ x: 6, y: 64, z: 0 }] }), /point 2 of 3 is too close/);
+  assert.equal(createActions(parseConfig(example), new FakeGame(), { races: new Races(new FakeGame(), {}) })["start_race"], undefined);
+  // A game that stops answering ends the race with that, and frees the players.
+  const silent = course({ Alex_Test: (ms) => { if (ms > 100) throw new Error("timeout"); return 0; } });
+  await silent.start();
+  assert.match(await silent.result(), /broke off: the game server did not answer/);
+  assert.equal(silent.watch.player, undefined);
 });
