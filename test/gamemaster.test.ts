@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { appendFileSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -14,6 +14,7 @@ import { DeathLog } from "../src/deaths.ts";
 import { cleanText, EventBus, followFile, namesInEvents, parseLine } from "../src/events.ts";
 import { EventGate } from "../src/gate.ts";
 import { auditLog } from "../src/log.ts";
+import { PlayerLevels } from "../src/levels.ts";
 import { Menus } from "../src/menu.ts";
 import { JumpWatch } from "../src/jump.ts";
 import { MAX_NOTES, NotesStore } from "../src/notes.ts";
@@ -696,7 +697,7 @@ test("a fight ends soon after the boss falls, and an error is never taken for a 
 });
 
 /** Three players and one boss. The fake game knows who is there and who stands near whom. */
-function teamArena(overrides: object = {}) {
+function teamArena(overrides: object = {}, levels?: PlayerLevels) {
   const team = ["Alex_Test", "Robin_Test", "Sam_Test"];
   const game = new FakeGame();
   game.online = team.join(", ");
@@ -745,7 +746,7 @@ function teamArena(overrides: object = {}) {
   const owed = new OwedCleanups(join(dir, "owed.json"));
   const config = parseConfig({ ...example, players: team, events: { fight } });
   const { consent, asked } = asking();
-  const actions = createActions(config, game, { settleMs: 0, watch, owed, consent, announce: (_, text) => results.push(text) });
+  const actions = createActions(config, game, { settleMs: 0, watch, owed, consent, ...(levels ? { levels } : {}), announce: (_, text) => results.push(text) });
   const start = (others = ["Robin_Test", "Sam_Test"], health = 100) =>
     actions["run_event"]!.run({ event: "fight", player: "Alex_Test", with_players: others, numbers: { health, guards: 1 } });
   const leave = (name: string) => {
@@ -1608,6 +1609,47 @@ test("a moment happens once, when its question gets a yes, and the cleanup follo
   const event = (over: object) => parseConfig({ ...example, events: { fight: { description: "A test.", steps: [{ command: "x" }], ...over } } });
   assert.throws(() => event({ moments: [{ when: "execute if entity @a run op x", steps: [{ command: "x" }] }] }), /cannot contain run/);
   assert.throws(() => event({ moments: [{ when: "execute if entity @a", steps: [{ wait_ms: 3000 }, { wait_ms: 3000 }] }] }), /5000 ms in total/);
+});
+
+test("the gateway sets how hard a fight is, and the level follows from how it ends", async () => {
+  const at = (health: number) => ({ numbers: { health, guards: 0 }, choices: { surprise: "dark" }, prize: `prize for ${health}` });
+  const fight = { levels: [at(20), at(40), at(60)], won: { stayed: "some", left: "none" } };
+  const directory = mkdtempSync(join(tmpdir(), "levels-"));
+  const path = join(directory, "levels.json");
+  const round = async (hearts: number, end: "win" | "died" | "left the game" | "gone", player = "Alex_Test", others: string[] = []) => {
+    const { game, watch, world, results, actions } = teamArena(fight, new PlayerLevels({ Alex_Test: 2 }, path));
+    const run = game.run.bind(game);
+    game.run = async (text) => (/^data get entity \w+ Health$/.test(text) ? `x has the following entity data: ${hearts}.0f` : run(text));
+    await actions["run_event"]!.run({ event: "fight", player, with_players: others });
+    await sleep(1200);
+    if (end === "win") world.boss = "Test failed";
+    else if (end === "gone") world.far = player;
+    else watch.note(player, end);
+    for (let waited = 0; waited < 6000 && results.length === 0; waited += 100) await sleep(100);
+    return { result: results[0]!, health: sent(game, /summon boss/)[0]!.split(" ").at(-1), actions };
+  };
+  const easy = await round(18, "win");
+  assert.equal(easy.health, "40");
+  assert.match(easy.result, /fight level 2 becomes 3; a fitting prize: prize for 40/);
+  assert.match((await round(4, "win")).result, /fight level stays 3/);
+  assert.match((await round(18, "left the game")).result, /fight level 3$/);
+  assert.match((await round(18, "died")).result, /fight level 3 becomes 2$/);
+  assert.match((await round(18, "gone")).result, /fight level 2 becomes 1$/);
+  // Nobody goes below 1, and a team fights at the lowest level without changing it.
+  const last = await round(18, "died");
+  assert.match(last.result, /fight level stays 1$/);
+  const { actions } = last;
+  assert.deepEqual(JSON.parse(await actions["fight_level"]!.run({ player: "Alex_Test", change: "harder", help: "hints" })), { player: "Alex_Test", fight_level: 2, of: 3, help: "hints" });
+  const team = await round(18, "win", "Alex_Test", ["Robin_Test"]);
+  assert.equal(team.health, "40");
+  assert.match(team.result, /fight level 1; a fitting prize/);
+  assert.equal(new PlayerLevels({}, path).level("Alex_Test", 3), 2);
+  await assert.rejects(actions["run_event"]!.run({ event: "fight", player: "Alex_Test", numbers: { health: 10 } }), refused(/follows from the fight level/));
+  const bad = (over: object) => parseConfig({ ...example, events: { fight: { description: "A test.", numbers: { health: { min: 1, max: 50 } }, steps: [{ check: "execute if entity @a", as: "left" }], ...over } } });
+  assert.throws(() => bad({ levels: [{ numbers: { health: 60 } }], won: { left: "none" } }), /out of its range/);
+  assert.throws(() => bad({ levels: [{ numbers: { health: 40 } }] }), /levels need/);
+  assert.throws(() => bad({ levels: [{ numbers: { health: 40 } }], won: { other: "none" } }), /no check called other/);
+  rmSync(directory, { recursive: true });
 });
 
 test("a click in a menu comes back as one of the character's own options", async () => {

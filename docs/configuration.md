@@ -177,6 +177,18 @@ Add the objective in the first steps (`scoreboard objectives add gm_boss dummy`)
 
 **Mystery prizes.** `loot give {player} loot {pools:[...]}` rolls a prize from a list you write into the command, so no data pack is needed. On Minecraft 26.3 an amount is written as `modifier:[{type:"minecraft:set_count",count:12}]` in the entry. The older `functions:[{function:...}]` is ignored without an error, and the player gets one item, so try a new prize list once and count what arrives. The game's own tables, such as `minecraft:chests/simple_dungeon`, also give things you did not choose.
 
+**Fight levels.** With `levels` the gateway sets how hard an event is, and the character cannot choose those numbers:
+
+```json
+"levels": [
+  { "numbers": { "health": 60, "hit": 1 }, "choices": { "help": "lots" }, "prize": "2 levels" },
+  { "numbers": { "health": 100, "hit": 2 }, "choices": { "help": "some" }, "prize": "3 levels" }
+],
+"won": { "stayed": "some", "left": "none" }
+```
+
+`won` says which checks mean a win. After a fight alone, the player's level goes up when they won without dropping below half their hearts, stays after a close win, and goes down after a loss. Leaving the game or a restart changes nothing. A team fights at the level of whoever is lowest, and no level changes. `start_levels` at the top of the config sets where each player begins; without it that is 1. With the action `fight_level` a player can ask for easier or harder, and choose how much help they want. The levels are kept in `levels.json` in the data folder. To start again, change that file while the gateway is stopped.
+
 **Quiet menus.** After a click in a menu, the game shows the player a line such as "Triggered [gm_pick]". Set `"quiet_menus": true` at the top level to hide it. This turns off the game rule `send_command_feedback` for the whole server, so players also stop seeing the answers to commands they type themselves. The gateway still gets its answers.
 
 **Consent.** For an event that can hurt or annoy, set `consent` to a question, for example `"consent": "Launch you {blocks} blocks up?"`. The gateway then opens that question on the screen of every player who takes part, and starts the event only after each of them has clicked Yes. The character cannot answer for them. A yes lasts two minutes, counts once, and only for the numbers, choices and players that were asked about. Moving a player to another player works the same way, unless the player who is moved just asked for it in chat. That means they wrote the other player's name, one of that player's `nicknames` (`{"Robin_Test": ["rob"]}`), or one of your `gather_words` (`["regroup"]`).
@@ -207,7 +219,7 @@ The gateway is configured with environment variables:
 | `RCON_HOST`, `RCON_PORT` | `127.0.0.1`, `25575` |
 | `GAMEMASTER_HOST`, `GAMEMASTER_PORT` | `127.0.0.1`, `8765` |
 | `GAMEMASTER_AUDIT_FILE` | standard output only. With a file, the log goes to both, so it outlives the container; the file is limited to 20 MB, plus one older file. One line for everything the session heard and for every action, so it reads as a transcript |
-| `GAMEMASTER_DATA_DIR` | not set: the character has no notes, and death spots, race records, owed event cleanups and a hidden treasure are forgotten when the gateway restarts |
+| `GAMEMASTER_DATA_DIR` | not set: the character has no notes, and death spots, race records, owed event cleanups, fight levels and a hidden treasure are forgotten when the gateway restarts |
 
 ## Hearing about it when the character goes quiet
 

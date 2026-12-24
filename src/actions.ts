@@ -5,6 +5,7 @@ import { type Config, EACH_PLAYER, MAX_NUMBER } from "./config.ts";
 import { parseDeathLocation, type DeathLog } from "./deaths.ts";
 import { cleanText } from "./events.ts";
 import { MAX_NOTE_LENGTH, MAX_NOTES, type NotesStore } from "./notes.ts";
+import { HELP, type Help, PlayerLevels } from "./levels.ts";
 import type { Owed, OwedCleanups } from "./owed.ts";
 import { LEAST_FALL, type JumpWatch } from "./jump.ts";
 import { MAX_REMINDERS, type Reminders } from "./reminders.ts";
@@ -12,7 +13,7 @@ import { type Length, LENGTHS } from "./course.ts";
 import { clock, MAX_HEAD_START, QUICK, type Races } from "./race.ts";
 import { type Menus, MOST_OPTIONS } from "./menu.ts";
 import { DISTANCES, type Distance, type TreasureHunt } from "./treasure.ts";
-import { EventWatch } from "./watch.ts";
+import { DIED, EventWatch } from "./watch.ts";
 import type { Consent } from "./consent.ts";
 import { checkRoom, countInChests, findBlocks, LookError, type Place, REACH } from "./nearby.ts";
 import type { CommandRunner } from "./rcon.ts";
@@ -129,6 +130,8 @@ const LONG_EVENT_MS = 10_000;
 const TEAM_DISTANCE = 24;
 /** The log is read twice a second, so this is enough to hear that somebody left. */
 const LOG_DELAY_MS = 1000;
+/** A win without ever going below this, half of the hearts, was easy. */
+const EASY_WIN_HEALTH = 10;
 const HOUR = 60 * MINUTE;
 
 export type Action = {
@@ -173,6 +176,7 @@ export function createActions(
     deaths?: DeathLog;
     reminders?: Reminders;
     owed?: OwedCleanups;
+    levels?: PlayerLevels;
     watch?: EventWatch;
     treasure?: TreasureHunt;
     jumps?: JumpWatch;
@@ -185,7 +189,7 @@ export function createActions(
   } = {},
 ): Record<string, Action> {
   const { limiter = new RateLimiter(), settleMs = 1000, notes, deaths, reminders, owed, watch = new EventWatch(), treasure, jumps, menus, consent, announce } = options;
-  const { races, requirements = new Requirements(rcon, config.events) } = options;
+  const { races, requirements = new Requirements(rcon, config.events), levels = new PlayerLevels(config.start_levels) } = options;
   const player = z.enum(config.players as [string, ...string[]]);
   const unspeakable = speechFilter(config.never_say);
   /** Players on their way somewhere: no event starts for them until they have arrived. */
@@ -742,12 +746,14 @@ export function createActions(
   if (events.length > 0) {
     const summary = (name: string) => {
       const event = config.events[name]!;
-      const numbers = Object.entries(event.numbers).map(([key, range]) => `${key} ${range.min} to ${range.max}${range.per_player ? " for each player" : ""}`);
-      const choices = Object.entries(event.choices).map(([key, options]) => `${key} = ${Object.keys(options).join(" | ")}`);
+      const set = event.levels[0] ? [...Object.keys(event.levels[0].numbers), ...Object.keys(event.levels[0].choices)] : [];
+      const numbers = Object.entries(event.numbers).filter(([key]) => !set.includes(key)).map(([key, range]) => `${key} ${range.min} to ${range.max}${range.per_player ? " for each player" : ""}`);
+      const choices = Object.entries(event.choices).filter(([key]) => !set.includes(key)).map(([key, options]) => `${key} = ${Object.keys(options).join(" | ")}`);
       const texts = Object.entries(event.texts).map(([key, { max_length }]) => `${key} = your own words, up to ${max_length} characters`);
       const details = [
         ...(event.consent ? ["the gateway first asks the player for a yes on their screen"] : []),
         ...(event.max_players > 1 ? [`for 1 to ${event.max_players} players together`] : []),
+        ...(set.length > 0 ? [`the gateway sets ${set.join(", ")} from the player's fight level, so leave them out`] : []),
         ...(numbers.length > 0 ? [`numbers: ${numbers.join(", ")}`] : []),
         ...(choices.length + texts.length > 0 ? [`choices: ${[...texts, ...choices].join("; ")}`] : []),
       ];
@@ -792,6 +798,16 @@ export function createActions(
         const team: [string, ...string[]] = [name, ...new Set(others.filter((other) => other !== name))];
         if (team.length > event.max_players) {
           throw new ActionError(event.max_players === 1 ? `${eventName} is for one player at a time` : `${eventName} is for up to ${event.max_players} players`);
+        }
+        // A team fights at the level of whoever is lowest.
+        const highest = event.levels.length;
+        const fightLevel = highest > 0 ? Math.min(...team.map((member) => levels.level(member, highest))) : 0;
+        const preset = event.levels[fightLevel - 1];
+        if (preset) {
+          const given = [...Object.keys(numbers), ...Object.keys(choices)].find((key) => Object.hasOwn(preset.numbers, key) || Object.hasOwn(preset.choices, key));
+          if (given) throw new ActionError(`${given} follows from the fight level; leave it out, or change the level with fight_level if the player wants that`);
+          numbers = { ...numbers, ...preset.numbers };
+          choices = { ...choices, ...preset.choices };
         }
         for (const key of Object.keys(numbers)) {
           if (!Object.hasOwn(event.numbers, key)) throw new ActionError(`${eventName} has no number called ${key}`);
@@ -916,6 +932,9 @@ export function createActions(
           };
           let stopped: string | undefined;
           let fallen: string[] = [];
+          let died = false;
+          /** The least health a player had in a fight alone, to tell an easy win from a close one. */
+          let lowest = Infinity;
           const checks = new Map<string, number>();
           const reached: Extract<(typeof event.steps)[number], { check: string }>[] = [];
           /** Asks the game, and says whether the event is over. Only a clear yes or no counts: an error is not "the boss is gone". */
@@ -968,6 +987,10 @@ export function createActions(
             for (let waited = 0; waited < ms && !watch.reason; waited += 500) {
               await sleep(Math.min(ms - waited, 500));
               if (waited % 1000 === 500 && !watch.reason) await keepUp();
+              if (preset && team.length === 1 && !watch.reason) {
+                const health = /entity data: (\d+(?:\.\d+)?)f?\s*$/.exec(await rcon.run(`data get entity ${name} Health`).catch(() => ""))?.[1];
+                if (health !== undefined) lowest = Math.min(lowest, Number(health));
+              }
               if (waited % 2000 !== 1500 || watch.reason) continue;
               for (const step of reached) if (await ask(step)) return true;
             }
@@ -1003,6 +1026,7 @@ export function createActions(
           } finally {
             // Read before the watch is cleared. The last ones can fall while the final steps run.
             stopped = watch.reason;
+            died = watch.out.get(name) === DIED;
             fallen = [...watch.out].map(([member, why]) => `${member} ${why}`);
             // An event that never got going does not cost the players their turn.
             if (!acted) for (const key of taken) limiter.giveBack(key);
@@ -1014,7 +1038,18 @@ export function createActions(
           }
           // After a death or a departure the counts say nothing about who won, so they are left out.
           const seen = stopped ? "" : [...checks].map(([as, count]) => `; ${as}: ${count}`).join("");
-          const ending = stopped ? `stopped ${eventName}: ${stopped} before a win was seen, so it does not count as won` : `ran ${eventName} for ${team.join(", ")}${seen}${fallen.length > 0 ? `; out before the end: ${fallen.join(", ")}` : ""}`;
+          let ending = stopped ? `stopped ${eventName}: ${stopped} before a win was seen, so it does not count as won` : `ran ${eventName} for ${team.join(", ")}${seen}${fallen.length > 0 ? `; out before the end: ${fallen.join(", ")}` : ""}`;
+          const levelNews = (): string => {
+            if (!preset) return "";
+            const won = !stopped && Object.entries(event.won).every(([as, wanted]) => checks.has(as) && (checks.get(as) === 0) === (wanted === "none"));
+            const prize = won && preset.prize ? `; a fitting prize: ${preset.prize}` : "";
+            // Alone only: in a team nobody can say whose win it was. Leaving the game or a restart is no loss.
+            if (team.length > 1 || (stopped && !died)) return `; fight level ${fightLevel}${prize}`;
+            const by = !won ? -1 : lowest >= EASY_WIN_HEALTH && lowest !== Infinity ? 1 : 0;
+            const { from, to } = levels.move(name, by, highest);
+            return `; fight level ${from === to ? `stays ${to}` : `${from} becomes ${to}`}${prize}`;
+          };
+          ending += levelNews();
           return uncleaned.length === 0 ? ending : `${ending}, but the cleanup could not finish; it will be done when ${uncleaned.join(" and ")} is next online`;
         };
         const waits = event.steps.reduce((total, step) => total + ("wait_ms" in step ? step.wait_ms : 0), 0);
@@ -1028,6 +1063,24 @@ export function createActions(
           .then((result) => announce(name, result))
           .catch((error: Error) => console.error("cannot announce a result:", error.message));
         return `started ${eventName} for ${team.join(", ")}${picked.length > 0 ? ` with ${picked.join(", ")}` : ""}; it takes up to ${Math.ceil(waits / 1000)} seconds. A result event will tell you how it ended. Until then you do not know.`;
+      },
+    };
+  }
+
+  const highest = Math.max(0, ...Object.values(config.events).map((event) => event.levels.length));
+  if (highest > 0) {
+    actions["fight_level"] = {
+      description:
+        `See or change what a player wants: their fight level, 1 to ${highest}, and how much help they like. After a fight alone the level moves by itself: up after an easy win, down after a loss. ` +
+        "Change it only when that player asks for easier or harder. help is when_asked, hints (small tips) or step_in (help unasked), and also theirs to choose. Tell the level only to the player it belongs to.",
+      input: z.strictObject({ player, change: z.enum(["easier", "harder"]).optional(), help: z.enum(HELP).optional() }),
+      async run({ player: name, change, help }: { player: string; change?: "easier" | "harder"; help?: Help }) {
+        if (change) {
+          if (watch.playing.includes(name)) throw new ActionError(`${name} is in the middle of a fight; change it when it is over`);
+          levels.move(name, change === "easier" ? -1 : 1, highest);
+        }
+        if (help) levels.setHelp(name, help, highest);
+        return JSON.stringify({ player: name, fight_level: levels.level(name, highest), of: highest, help: levels.help(name) ?? "not chosen yet" });
       },
     };
   }

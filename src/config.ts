@@ -140,6 +140,17 @@ const event = z
       )
       .max(3)
       .default([]),
+    /**
+     * What makes a fight easier or harder, from level 1 up. The gateway picks the entry for the level
+     * of the player, or the lowest level in a team, so the character cannot get it wrong. Each entry
+     * sets the same numbers and choices. "prize" is a hint for the character about a fitting reward.
+     */
+    levels: z
+      .array(z.strictObject({ numbers: z.record(id, z.int()).default({}), choices: z.record(id, id).default({}), prize: z.string().min(1).max(120).optional() }))
+      .max(20)
+      .default([]),
+    /** For an event with levels: the checks that mean a win, such as {"stayed": "some", "left": "none"}. */
+    won: z.record(id, z.enum(["none", "some"])).default({}),
     /** Runs before the first step, to clear what an earlier event left, and always at the end, also when a step fails. */
     cleanup: z.array(command).max(20).default([]),
     cooldown_s: z.int().min(0).default(60),
@@ -153,6 +164,21 @@ const event = z
       if (names.includes(taken)) context.addIssue({ code: "custom", message: `"${taken}" is taken` });
     }
     if (new Set(names).size < names.length) context.addIssue({ code: "custom", message: "numbers, choices and texts need different names" });
+    const keys = (level: { numbers: object; choices: object }) => JSON.stringify([Object.keys(level.numbers).sort(), Object.keys(level.choices).sort()]);
+    for (const [index, level] of value.levels.entries()) {
+      const wrong = (message: string) => context.addIssue({ code: "custom", message: `level ${index + 1}: ${message}` });
+      if (keys(level) !== keys(value.levels[0]!)) wrong("sets other things than level 1");
+      for (const [name, number] of Object.entries(level.numbers)) {
+        const range = Object.hasOwn(value.numbers, name) ? value.numbers[name]! : undefined;
+        if (!range || number < range.min || number > range.max) wrong(`${name} is not a number of this event, or is out of its range`);
+      }
+      for (const [name, option] of Object.entries(level.choices)) {
+        if (!Object.hasOwn(value.choices, name) || !Object.hasOwn(value.choices[name]!, option)) wrong(`${name} ${option} is not a choice of this event`);
+      }
+    }
+    const asked = value.steps.flatMap((step) => ("check" in step ? [step.as] : []));
+    if (value.levels.length > 0 && Object.keys(value.won).length === 0) context.addIssue({ code: "custom", message: 'levels need "won"' });
+    for (const name of Object.keys(value.won)) if (!asked.includes(name)) context.addIssue({ code: "custom", message: `won: there is no check called ${name}` });
     let commands = 0;
     const optionForEach = Object.values(value.choices).some((options) => Object.values(options).some((text) => text.includes(EACH_PLAYER)));
     /** How often one command may run for a full team. A choice can bring {each_player} with it. */
@@ -220,6 +246,8 @@ export const configSchema = z.strictObject({
   /** Changes that everybody on the server feels. Off unless you turn them on. */
   world: z.strictObject({ time: z.boolean().default(false), weather: z.boolean().default(false) }).prefault({}),
   events: z.record(id, event).default({}),
+  /** The fight level each player starts at, for events with levels. Without it that is 1. */
+  start_levels: z.record(playerName, z.int().min(1).max(20)).default({}),
   /** Courses for races. */
   tracks: z.record(id, track).default({}),
   /** Whether a race may also run on a course the gateway makes up where the players stand. It places no blocks. */

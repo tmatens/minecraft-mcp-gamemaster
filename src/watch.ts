@@ -1,3 +1,6 @@
+/** What the watch is told when the log reports a death. */
+export const DIED = "died";
+
 /**
  * Notices when a player of a running event dies or leaves. Without it a lost fight can look like
  * a win: once nobody is near, the game removes the boss, and "is the boss still there?" says no.
