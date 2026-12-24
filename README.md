@@ -1,8 +1,8 @@
 # minecraft-mcp-gamemaster
 
-Let Claude play a character on your Minecraft server, without giving it control of the server.
+An AI game master for Minecraft Java servers. Claude plays an NPC who talks with your players in chat and runs boss fights, treasure hunts and races, without getting control of your server.
 
-Players talk to the character in Minecraft's own chat, the one you open with the T key. They install nothing. It answers, hands out small tasks and prizes, helps a player who is stuck, hides treasure, and invents boss fights for one player or a team from parts you approved.
+Players talk to the character in Minecraft's own chat, the one you open with the T key. They install no mods. It answers, hands out small tasks and prizes, helps a player who is stuck, and invents challenges for one player or a team from parts you approved.
 
 | | |
 |---|---|
@@ -32,6 +32,12 @@ It can also put these together. Ask for an adventure, and a riddle can lead to a
 > **Early prototype.** It relies on Claude Code [channels](https://code.claude.com/docs/en/channels), which are a research preview.
 
 > **Adult supervision required.** If children play, an adult should run the session and keep an eye on it. The limits here stop the character from doing harm in the game. They do not make an AI a safe unsupervised companion for a child. See [SECURITY.md](SECURITY.md#when-children-play).
+
+## How is this different from other Minecraft MCP servers?
+
+Many of them let Claude play Minecraft: it controls a bot that walks, digs and builds. Here Claude hosts the game for your players. It has no bot, and it can only ask for the actions you allow.
+
+There are also plugins that put an AI NPC on a server to talk to. This one is about what happens after the talking: a fight, a hunt or a race that the gateway runs, with fixed limits and a log of everything.
 
 ## Why use an LLM at all?
 
@@ -118,7 +124,7 @@ Claude Code asks you to confirm the development channel, because this one is not
 
 To stop, exit Claude Code and run `docker compose -f examples/compose.yml down`. Your world is kept.
 
-## Use it with your own server
+## Use it with your own Paper, Purpur or vanilla server
 
 No plugin is needed, and the character can [use the ones you have](docs/plugins.md). The gateway works with a vanilla-style, Paper or Purpur server, and needs two things from it:
 
@@ -137,7 +143,7 @@ ssh -N -L 8765:127.0.0.1:8765 your-server
 
 Step 5 runs Claude Code straight on your computer. You can put it in a container instead, where it can reach the gateway and Claude and nothing else, and follow it from your phone. See [docs/session-container.md](docs/session-container.md).
 
-## Make it your own character
+## Create your own AI character
 
 Two files define the character, and neither is code:
 
