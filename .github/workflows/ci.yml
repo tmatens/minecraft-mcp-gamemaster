@@ -14,7 +14,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-26.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -28,6 +28,15 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm audit --audit-level=high
+      # The gateway's own commands on a real server, with the Minecraft version of the example.
+      - run: node server-test/settled.ts
+      - run: |
+          mkdir examples/secrets
+          openssl rand -hex 24 > examples/secrets/rcon_password
+          docker compose -p server-test -f examples/compose.yml -f server-test/compose.yml up -d --wait --wait-timeout 240 minecraft
+      - run: npm run test:server
+      - run: docker logs --tail 60 server-test-minecraft-1
+        if: failure()
       - run: docker build -t gateway .
       - run: docker build -t session -f session/Dockerfile .
       - run: docker build -t proxy session/proxy

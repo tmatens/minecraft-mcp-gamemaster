@@ -1,0 +1,7 @@
+# On top of examples/compose.yml: the example's Minecraft server, with a flat world and RCON for the test.
+services:
+  minecraft:
+    environment:
+      LEVEL_TYPE: minecraft:flat
+    ports:
+      - "127.0.0.1:25575:25575"

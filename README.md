@@ -126,6 +126,8 @@ To stop, exit Claude Code and run `docker compose -f examples/compose.yml down`.
 
 ## Use it with your own Paper, Purpur or vanilla server
 
+The gateway is tested with the Minecraft version in [`examples/compose.yml`](examples/compose.yml), and only that one. On an older server, use an older [release](https://github.com/tmatens/minecraft-mcp-gamemaster/releases): each one names its Minecraft version. Fixes only go into the newest release.
+
 No plugin is needed, and the character can [use the ones you have](docs/plugins.md). The gateway works with a vanilla-style, Paper or Purpur server, and needs two things from it:
 
 - **RCON**, turned on in `server.properties` (`enable-rcon=true` and a long `rcon.password`). Keep its port off the internet.
@@ -205,7 +207,30 @@ npm test
 
 Tests use made-up players and a fake game server. Please keep real names, chat and addresses out of issues, tests and examples.
 
+`npm run test:server` runs the gateway's actions and the example's events on a real Paper server. A mannequin stands in for the player, so it does not cover a real client: what a player sees, their clicks, and what the gateway reads about their food, levels and deaths. It empties the world it runs in, so start a separate one for it:
+
+```sh
+docker compose -p server-test -f examples/compose.yml -f server-test/compose.yml up -d --wait minecraft
+npm run test:server
+docker compose -p server-test -f examples/compose.yml -f server-test/compose.yml down -v
+```
+
 Changes reach `main` through a pull request, once the tests and the secret scan have passed.
+
+### Updates
+
+Renovate opens a pull request for each update, and a person merges it.
+
+| What | When | What it depends on |
+|---|---|---|
+| Minecraft | 7 days after its release | Paper must also have had a stable build for 7 days. Until then the `test` check fails and says why; run it again later. The test then shows whether the gateway's commands still work. |
+| The server image | 3 days | It brings the Java version that Minecraft needs. |
+| Node | 3 days | CI, both images and `@types/node` move together. `engines` in `package.json` is the oldest version that works, and changes by hand. |
+| The MCP SDK and zod | 3 days | They move together, because the SDK decides which zod fits. |
+| Claude Code, other packages, actions and images | 3 days | Nothing. After a Claude Code update, check that the session still has no tools of its own. |
+| Packages of packages | Mondays, all at once | `package-lock.json` is made again. |
+
+The Alpine and Debian packages in the images have no version of their own. They are whatever is current when an image is built.
 
 ## License
 

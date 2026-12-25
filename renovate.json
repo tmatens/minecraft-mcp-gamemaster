@@ -7,6 +7,21 @@
     "**/node_modules/**"
   ],
   "minimumReleaseAge": "3 days",
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": [
+      "before 6am on monday"
+    ]
+  },
+  "customDatasources": {
+    "minecraft": {
+      "description": "Minecraft's own list of releases, without snapshots",
+      "defaultRegistryUrlTemplate": "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json",
+      "transformTemplates": [
+        "{\"releases\": [versions[type=\"release\"].{\"version\": id, \"releaseTimestamp\": releaseTime}]}"
+      ]
+    }
+  },
   "customManagers": [
     {
       "customType": "regex",
@@ -27,6 +42,54 @@
       "matchStrings": [
         "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+ARG \\S+=(?<currentValue>\\S+)"
       ]
+    },
+    {
+      "customType": "regex",
+      "description": "The Minecraft version of the example, which is also the one the server test runs",
+      "managerFilePatterns": [
+        "/^examples/compose\\.yml$/"
+      ],
+      "matchStrings": [
+        "VERSION: \"(?<currentValue>[^\"]+)\""
+      ],
+      "depNameTemplate": "minecraft",
+      "datasourceTemplate": "custom.minecraft",
+      "versioningTemplate": "loose"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "A week for a new Minecraft. The test job also waits until Paper has had a stable build for a week.",
+      "matchDepNames": [
+        "minecraft"
+      ],
+      "minimumReleaseAge": "7 days",
+      "labels": [
+        "minecraft"
+      ]
+    },
+    {
+      "description": "Node is one version: in CI, in both images and in the types",
+      "matchDepNames": [
+        "node",
+        "@types/node"
+      ],
+      "groupName": "node"
+    },
+    {
+      "description": "The MCP SDK takes zod schemas, so it decides which zod fits",
+      "matchDepNames": [
+        "@modelcontextprotocol/sdk",
+        "zod"
+      ],
+      "groupName": "mcp sdk and zod"
+    },
+    {
+      "description": "The oldest Node that works. It only changes by hand, when the code needs a newer one.",
+      "matchDepTypes": [
+        "engines"
+      ],
+      "enabled": false
     }
   ]
 }
