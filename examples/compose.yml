@@ -4,12 +4,12 @@ name: gamemaster-example
 
 services:
   minecraft:
-    image: itzg/minecraft-server:2026.12.1-java25@sha256:d71916ce6996a920963e385a9b48fb1888a96ca1c430e9a2290404f094d234c1
+    image: itzg/minecraft-server:2026.12.1@sha256:d71916ce6996a920963e385a9b48fb1888a96ca1c430e9a2290404f094d234c1
     user: "1000:1000"
     environment:
       EULA: "TRUE" # you accept https://aka.ms/MinecraftEULA
       TYPE: PAPER
-      VERSION: "26.3"
+      VERSION: "26.3" # the version the tests run against
       MEMORY: 1536M
       RCON_PASSWORD_FILE: /run/secrets/rcon_password
     secrets: [rcon_password]
