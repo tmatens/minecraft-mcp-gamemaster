@@ -9,7 +9,7 @@ services:
     environment:
       EULA: "TRUE" # you accept https://aka.ms/MinecraftEULA
       TYPE: PAPER
-      VERSION: "26.3" # the version the tests run against
+      VERSION: "26.4.1" # the version the tests run against
       MEMORY: 1536M
       RCON_PASSWORD_FILE: /run/secrets/rcon_password
     secrets: [rcon_password]
