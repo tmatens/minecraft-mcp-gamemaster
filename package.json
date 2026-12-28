@@ -1,6 +1,6 @@
 {
   "name": "minecraft-mcp-gamemaster",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "An AI game master for Minecraft Java servers: Claude plays an NPC that runs boss fights, treasure hunts and races",
   "license": "MIT",
