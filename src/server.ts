@@ -92,7 +92,7 @@ export function createGateway(options: {
       await options.beforeList?.().catch((error: Error) => console.error("cannot check what the server has:", error.message));
       const list = Object.entries(actions).flatMap(([name, action]) => {
         const shown = action.shown ? action.shown() : action;
-        return shown ? [{ name, description: shown.description, inputSchema: z.toJSONSchema(shown.input) }] : [];
+        return shown ? [{ name, description: shown.description, inputSchema: z.toJSONSchema(shown.input), annotations: action.annotations }] : [];
       });
       return reply(response, 200, list);
     }
