@@ -1,7 +1,9 @@
-# On top of examples/compose.yml: the example's Minecraft server, with a flat world and RCON for the test.
+# Experiment only: a normal world with a fixed seed.
 services:
   minecraft:
     environment:
-      LEVEL_TYPE: minecraft:flat
+      LEVEL_TYPE: minecraft:normal
+      SEED: "20261228"
+      PAUSE_WHEN_EMPTY_SECONDS: "-1"
     ports:
       - "127.0.0.1:25575:25575"
